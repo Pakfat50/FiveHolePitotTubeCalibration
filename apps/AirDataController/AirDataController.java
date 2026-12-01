@@ -56,6 +56,7 @@ public final class AirDataController extends JFrame {
 
   JButton button(String text, Runnable action) {
     JButton b = new JButton(text);
+    MonitorTheme.button(b, text.startsWith("▶") || text.equals("記録開始"), text.equals("リセット"));
     b.setToolTipText(text);
     b.getAccessibleContext().setAccessibleName(text);
     b.addActionListener(
@@ -128,8 +129,6 @@ public final class AirDataController extends JFrame {
                       needsReset = false;
                     }));
     reset = button("リセット", this::resetDrive);
-    reset.setBackground(new Color(180, 50, 45));
-    reset.setForeground(Color.WHITE);
     connection.add(new JLabel("GRBL"));
     connection.add(drivePort);
     connection.add(driveOpen);
@@ -860,9 +859,7 @@ public final class AirDataController extends JFrame {
     SwingUtilities.invokeLater(
         () -> {
           try {
-            for (Object key : UIManager.getDefaults().keySet())
-              if (key.toString().endsWith(".font"))
-                UIManager.put(key, new Font("Noto Sans CJK JP", 0, 14));
+            MonitorTheme.install();
             new AirDataController(Arrays.asList(args).contains("--demo")).setVisible(true);
           } catch (Exception ex) {
             JOptionPane.showMessageDialog(null, ex.getMessage());

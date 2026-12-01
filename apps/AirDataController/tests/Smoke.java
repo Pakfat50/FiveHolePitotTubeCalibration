@@ -30,9 +30,7 @@ public class Smoke {
     ui(
         () -> {
           try {
-            for (Object k : UIManager.getDefaults().keySet())
-              if (k.toString().endsWith(".font"))
-                UIManager.put(k, new Font("Noto Sans CJK JP", 0, 14));
+            MonitorTheme.install();
             app = new AirDataController(true);
             app.setVisible(true);
           } catch (Exception e) {
@@ -41,6 +39,7 @@ public class Smoke {
         });
     ui(() -> app.driveOpen.doClick());
     waitFor(() -> app.drive != null && !app.busy);
+    waitFor(() -> app.sensorOpen.isEnabled());
     ui(() -> app.sensorOpen.doClick());
     waitFor(() -> app.sensor != null && !app.busy);
     ui(

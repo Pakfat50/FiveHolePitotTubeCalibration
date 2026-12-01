@@ -5,12 +5,13 @@ import java.util.Locale;
 /** 画面座標は1200×740を基準にする。数値は等幅・右揃え・固定小数点で描く。 */
 public class PanelArt {
   public static final int W = 1200, H = 740;
-  private static final Color INK = new Color(27, 46, 63),
+  static final Color INK = new Color(27, 46, 63),
       MUTED = new Color(76, 98, 113),
       GRID = new Color(214, 224, 230),
       BG = new Color(241, 245, 247);
+  static final Color ACCENT = new Color(0, 119, 106);
   private static final Color[] COLORS = {
-    new Color(0, 119, 106), new Color(31, 92, 163), new Color(176, 82, 27)
+    ACCENT, new Color(31, 92, 163), new Color(176, 82, 27)
   };
   public static final String[] NAMES = {"Total", "AoA", "AoS"};
   public final float[] low = {0, -20, -20}, high = {150, 20, 20};
@@ -30,7 +31,7 @@ public class PanelArt {
     return plots[k];
   }
 
-  private static final String UI = chooseFont();
+  static final String UI = chooseFont();
 
   private static String chooseFont() {
     for (String s : new String[] {"Yu Gothic UI", "Meiryo", "Noto Sans CJK JP", "Dialog"})
