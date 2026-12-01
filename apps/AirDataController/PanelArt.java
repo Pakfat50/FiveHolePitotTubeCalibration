@@ -112,23 +112,21 @@ public class PanelArt {
     g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
     g.setColor(BG);
     g.fillRect(0, 0, W, H);
-    g.setColor(INK);
-    g.fillRect(0, 0, W, 53);
-    label(g, "エアデータモニター", 20, 35, 24, Color.WHITE, true);
+    card(g, 17, 3, 1166, 103);
+    label(g, "計測データ", 30, 33, 18, INK, true);
     button(g, RAW_TAB, "生データ", true, !calibrated);
     button(g, CAL_TAB, "較正データ", true, calibrated);
     if (calibrated) {
       button(g, LOAD, "較正係数CSV読込", !busy, false);
       Graphics2D clipped = (Graphics2D) g.create();
       clipped.clipRect(687, 0, 310, 53);
-      label(clipped, coefficientFile, 687, 33, 16, Color.WHITE, true);
+      label(clipped, coefficientFile, 687, 33, 16, INK, true);
       clipped.dispose();
     }
-    num(g, (v.tick < 0 ? "—" : Long.toString(v.tick)) + " ms", W - 22, 34, 18, Color.WHITE);
-    label(g, "接続・記録操作は共通バーで行います", 24, 94, 16, MUTED, false);
-    label(g, connected ? "● 接続中" : "○ 未接続", 736, 94, 16, connected ? COLORS[0] : MUTED, true);
-    label(g, rec ? "● 記録中" : pending ? "未保存" : "記録待機", 846, 94, 16, rec ? COLORS[2] : MUTED, true);
-    num(g, rows + " rows", 1180, 94, 17, INK);
+    num(g, (v.tick < 0 ? "—" : Long.toString(v.tick)) + " ms", W - 30, 34, 18, INK);
+    label(g, connected ? "● 接続中" : "○ 未接続", 30, 82, 16, connected ? COLORS[0] : MUTED, true);
+    label(g, rec ? "● 記録中" : pending ? "未保存" : "記録待機", 152, 82, 16, rec ? COLORS[2] : MUTED, true);
+    num(g, rows + " rows", 1170, 82, 17, INK);
     for (int k = 0; k < 3; k++) plot(g, v, k);
     gauge(g, 779, 122, 0, v.current[7]);
     gauge(g, 988, 122, 1, v.current[8]);

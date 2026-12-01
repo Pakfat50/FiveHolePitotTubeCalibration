@@ -142,11 +142,14 @@ public final class AirDataController extends JFrame {
     JPanel connectionRow = new JPanel(new BorderLayout());
     connectionRow.add(connection, BorderLayout.CENTER);
     connectionRow.add(safety, BorderLayout.EAST);
+    connection.setBackground(Color.WHITE);
+    safety.setBackground(Color.WHITE);
+    connectionRow.setBackground(Color.WHITE);
     top.add(connectionRow);
     top.add(pose);
     add(top, BorderLayout.NORTH);
     JPanel operation = new JPanel(new BorderLayout(12, 12));
-    operation.setBorder(BorderFactory.createEmptyBorder(15, 20, 15, 20));
+    operation.setBorder(BorderFactory.createEmptyBorder(14, 18, 14, 18));
     JPanel manual = new JPanel(new GridLayout(5, 7, 8, 9));
     for (String s : new String[] {"軸", "作業座標 / 原点", "移動量", "送り / min", "－", "＋", "ゼロ登録"})
       manual.add(new JLabel(s));
@@ -180,7 +183,7 @@ public final class AirDataController extends JFrame {
     JPanel manualArea = new JPanel(new BorderLayout());
     manualArea.add(manual, BorderLayout.CENTER);
     manualArea.add(manualActions, BorderLayout.SOUTH);
-    operation.add(manualArea, BorderLayout.NORTH);
+    operation.add(MonitorTheme.section("手動調整", manualArea), BorderLayout.NORTH);
     JPanel scan = new JPanel(new BorderLayout(8, 8));
     JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT));
     load =
@@ -208,10 +211,15 @@ public final class AirDataController extends JFrame {
     scan.add(actions, BorderLayout.NORTH);
     planText.setEditable(false);
     planText.setFont(new Font(Font.MONOSPACED, 0, 15));
-    scan.add(new JScrollPane(planText), BorderLayout.CENTER);
+    planText.setBackground(PanelArt.BG);
+    planText.setForeground(PanelArt.INK);
+    planText.setMargin(new Insets(10, 12, 10, 12));
+    JScrollPane preview = new JScrollPane(planText);
+    preview.setBorder(BorderFactory.createLineBorder(PanelArt.GRID));
+    scan.add(preview, BorderLayout.CENTER);
     progress.setStringPainted(true);
     scan.add(progress, BorderLayout.SOUTH);
-    operation.add(scan, BorderLayout.CENTER);
+    operation.add(MonitorTheme.section("自動較正", scan), BorderLayout.CENTER);
     tabs.addTab("装置操作", operation);
     monitor =
         new JPanel() {
@@ -263,6 +271,8 @@ public final class AirDataController extends JFrame {
     logging.add(record);
     logging.add(endRecord);
     logging.add(save);
+    footer.setBackground(Color.WHITE);
+    logging.setOpaque(false);
     footer.add(logging, BorderLayout.NORTH);
     footer.add(message, BorderLayout.SOUTH);
     add(footer, BorderLayout.SOUTH);

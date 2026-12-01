@@ -31,6 +31,36 @@ final class MonitorTheme {
     defaults.put("TabbedPane.selected", color(new Color(220, 240, 236)));
   }
 
+  static JPanel section(String title, JPanel content) {
+    JPanel card = new JPanel(new BorderLayout(0, 8)) {
+      @Override
+      protected void paintComponent(Graphics graphics) {
+        Graphics2D g = (Graphics2D) graphics.create();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setColor(Color.WHITE);
+        g.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 12, 12);
+        g.setColor(PanelArt.GRID);
+        g.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 12, 12);
+        g.dispose();
+      }
+    };
+    card.setOpaque(false);
+    card.setBorder(new EmptyBorder(12, 14, 12, 14));
+    JLabel heading = new JLabel(title);
+    heading.setFont(heading.getFont().deriveFont(Font.BOLD, 18f));
+    card.add(heading, BorderLayout.NORTH);
+    makePanelsTransparent(content);
+    card.add(content, BorderLayout.CENTER);
+    return card;
+  }
+
+  private static void makePanelsTransparent(JPanel panel) {
+    panel.setOpaque(false);
+    for (Component child : panel.getComponents()) {
+      if (child instanceof JPanel nested) makePanelsTransparent(nested);
+    }
+  }
+
   private static javax.swing.plaf.ColorUIResource color(Color value) {
     return new javax.swing.plaf.ColorUIResource(value);
   }
