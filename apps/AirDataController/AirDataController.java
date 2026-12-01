@@ -1,0 +1,872 @@
+import java.awt.*;
+import java.awt.event.*;
+import java.io.*;
+import java.nio.channels.*;
+import java.nio.file.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.prefs.Preferences;
+import javax.swing.*;
+
+/** 画面スレッドと直列の運転ワーカーを分離した4軸較正コントローラー。 */
+public final class AirDataController extends JFrame {
+  final Telemetry data = new Telemetry();
+  final boolean demo;
+  final ExecutorService worker = Executors.newSingleThreadExecutor();
+  final Path shared = Paths.get(System.getProperty("user.home"), ".fivehole-calibration");
+  final Preferences prefs = Preferences.userNodeForPackage(AirDataController.class);
+  volatile Device drive, sensor;
+  volatile ScanRun run;
+  volatile boolean busy, closing, needsReset;
+  final boolean[] origins = new boolean[4];
+  final double[] low = new double[4], high = new double[4];
+  final JLabel message = new JLabel("COMポートを選択してください。"), pose = new JLabel("IMU —");
+  final JComboBox<String> drivePort, sensorPort;
+  final JButton driveOpen,
+      sensorOpen,
+      unlock,
+      reset,
+      play,
+      pause,
+      stop,
+      home,
+      load,
+      latest,
+      settings;
+  final JButton record, endRecord, save;
+  final JLabel[] coords = new JLabel[4];
+  final JButton[] minus = new JButton[4], plus = new JButton[4], zero = new JButton[4];
+  final JComboBox<?>[] steps = new JComboBox<?>[4];
+  final JTextField[] feeds = new JTextField[4];
+  final JTextArea planText = new JTextArea();
+  final JProgressBar progress = new JProgressBar();
+  final JTabbedPane tabs = new JTabbedPane();
+  final PanelArt raw = new PanelArt(false), calibrated = new PanelArt(true);
+  PanelArt active = raw;
+  Calibration calibration;
+  int from = -30, to = 0;
+  ScanPlan plan;
+  Path planPath;
+  double tolerance = .3, window = .3, enter = .2, leave = .4, zPlay, aPlay;
+  boolean limitsReady;
+  FileChannel lockChannel;
+  FileLock lock;
+  final JPanel monitor;
+  final JButton zAlign, aAlign;
+
+  JButton button(String text, Runnable action) {
+    JButton b = new JButton(text);
+    b.setToolTipText(text);
+    b.getAccessibleContext().setAccessibleName(text);
+    b.addActionListener(
+        e -> {
+          try {
+            action.run();
+          } catch (Exception ex) {
+            report(ex);
+          }
+        });
+    return b;
+  }
+
+  public AirDataController(boolean demo) throws IOException {
+    super("AirDataController" + (demo ? " — 模擬接続" : ""));
+    this.demo = demo;
+    Files.createDirectories(shared);
+    lockChannel =
+        FileChannel.open(
+            shared.resolve("controller.lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+    lock = lockChannel.tryLock();
+    if (lock == null) {
+      Files.writeString(shared.resolve("show-monitor"), "show");
+      throw new IOException("AirDataControllerは起動済みです。");
+    }
+    tolerance = prefs.getDouble("control0", .3);
+    window = prefs.getDouble("control1", .3);
+    enter = prefs.getDouble("control2", .2);
+    leave = prefs.getDouble("control3", .4);
+    zPlay = prefs.getDouble("control4", 0);
+    aPlay = prefs.getDouble("control5", 0);
+    limitsReady = prefs.getBoolean("limitsReady", false);
+    for (int j = 0; j < 4; j++) {
+      low[j] = prefs.getDouble("low" + j, -10);
+      high[j] = prefs.getDouble("high" + j, 10);
+    }
+    setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
+    addWindowListener(
+        new WindowAdapter() {
+          public void windowClosing(WindowEvent e) {
+            shutdown();
+          }
+        });
+    JPanel top = new JPanel(new GridLayout(2, 1));
+    JPanel connection = new JPanel(new FlowLayout(FlowLayout.LEFT));
+    drivePort = new JComboBox<>(Device.ports(true, demo));
+    sensorPort = new JComboBox<>(Device.ports(false, demo));
+    driveOpen = button("開く", () -> connection(true));
+    sensorOpen = button("開く", () -> connection(false));
+    JButton refresh =
+        button(
+            "ポート再検索",
+            () -> {
+              if (drive == null) {
+                drivePort.removeAllItems();
+                for (String p : Device.ports(true, demo)) drivePort.addItem(p);
+              }
+              if (sensor == null) {
+                sensorPort.removeAllItems();
+                for (String p : Device.ports(false, demo)) sensorPort.addItem(p);
+              }
+            });
+    unlock =
+        button(
+            "アンロック",
+            () ->
+                task(
+                    () -> {
+                      command("$X");
+                      needsReset = false;
+                    }));
+    reset = button("リセット", this::resetDrive);
+    reset.setBackground(new Color(180, 50, 45));
+    reset.setForeground(Color.WHITE);
+    connection.add(new JLabel("GRBL"));
+    connection.add(drivePort);
+    connection.add(driveOpen);
+    connection.add(new JLabel("RP2040 / IMU"));
+    connection.add(sensorPort);
+    connection.add(sensorOpen);
+    connection.add(refresh);
+    JPanel safety = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+    safety.add(unlock);
+    safety.add(reset);
+    JPanel connectionRow = new JPanel(new BorderLayout());
+    connectionRow.add(connection, BorderLayout.CENTER);
+    connectionRow.add(safety, BorderLayout.EAST);
+    top.add(connectionRow);
+    top.add(pose);
+    add(top, BorderLayout.NORTH);
+    JPanel operation = new JPanel(new BorderLayout(12, 12));
+    operation.setBorder(BorderFactory.createEmptyBorder(15, 20, 15, 20));
+    JPanel manual = new JPanel(new GridLayout(5, 7, 8, 9));
+    for (String s : new String[] {"軸", "作業座標 / 原点", "移動量", "送り / min", "－", "＋", "ゼロ登録"})
+      manual.add(new JLabel(s));
+    for (int j = 0; j < 4; j++) {
+      final int axis = j;
+      manual.add(new JLabel("" + "XYZA".charAt(j) + (j < 2 ? " [mm]" : " [°]")));
+      coords[j] = new JLabel("— / 未確定");
+      manual.add(coords[j]);
+      steps[j] = new JComboBox<>(new String[] {"0.01", "0.1", "1", "5", "10"});
+      steps[j].setSelectedItem("1");
+      manual.add(steps[j]);
+      feeds[j] = new JTextField("60");
+      manual.add(feeds[j]);
+      minus[j] = button("－", () -> jog(axis, -1));
+      plus[j] = button("＋", () -> jog(axis, 1));
+      zero[j] = button("現在位置を0に設定", () -> register(axis));
+      manual.add(minus[j]);
+      manual.add(plus[j]);
+      manual.add(zero[j]);
+    }
+    home = button("全軸を作業原点へ移動", () -> task(() -> move(new double[4], 60)));
+    settings = button("装置設定", this::settings);
+    JPanel manualActions = new JPanel(new FlowLayout(FlowLayout.LEFT));
+    manualActions.add(home);
+    manualActions.add(settings);
+    zAlign = button("Z 実測0°へ合わせる", () -> imuZero(2));
+    aAlign = button("A 実測0°へ合わせる", () -> imuZero(3));
+    manualActions.add(zAlign);
+    manualActions.add(aAlign);
+    manualActions.add(button("G-Code作成を開く", this::generator));
+    JPanel manualArea = new JPanel(new BorderLayout());
+    manualArea.add(manual, BorderLayout.CENTER);
+    manualArea.add(manualActions, BorderLayout.SOUTH);
+    operation.add(manualArea, BorderLayout.NORTH);
+    JPanel scan = new JPanel(new BorderLayout(8, 8));
+    JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT));
+    load =
+        button(
+            "G-Codeを開く",
+            () -> {
+              JFileChooser f = new JFileChooser();
+              if (f.showOpenDialog(this) == JFileChooser.APPROVE_OPTION)
+                readPlan(f.getSelectedFile().toPath());
+            });
+    latest = button("最新G-Codeを読み込む", () -> readPlan(shared.resolve("latest.nc")));
+    play = button("▶ 実行 / 再開", this::startRun);
+    pause =
+        button(
+            "Ⅱ 一時停止",
+            () -> {
+              if (run != null) run.pause(true);
+            });
+    stop = button("■ 停止", this::stopRun);
+    actions.add(load);
+    actions.add(latest);
+    actions.add(play);
+    actions.add(pause);
+    actions.add(stop);
+    scan.add(actions, BorderLayout.NORTH);
+    planText.setEditable(false);
+    planText.setFont(new Font(Font.MONOSPACED, 0, 15));
+    scan.add(new JScrollPane(planText), BorderLayout.CENTER);
+    progress.setStringPainted(true);
+    scan.add(progress, BorderLayout.SOUTH);
+    operation.add(scan, BorderLayout.CENTER);
+    tabs.addTab("装置操作", operation);
+    monitor =
+        new JPanel() {
+          protected void paintComponent(Graphics graphics) {
+            super.paintComponent(graphics);
+            Graphics2D g = (Graphics2D) graphics.create();
+            g.scale(getWidth() / 1200., getHeight() / 740.);
+            Telemetry.View view = data.snapshot(from, to);
+            if (active.calibrated) Calibration.apply(view, calibration);
+            active.paint(
+                g,
+                view,
+                sensor == null ? "未接続" : "RP2040",
+                sensor != null,
+                data.recording,
+                data.pending != null,
+                busy,
+                data.written,
+                data.invalid,
+                message.getText(),
+                calibration == null ? "係数CSV未選択" : calibration.filename);
+            g.dispose();
+          }
+        };
+    monitor.addMouseListener(
+        new MouseAdapter() {
+          public void mouseClicked(MouseEvent e) {
+            monitorClick(
+                e.getX() * 1200 / monitor.getWidth(), e.getY() * 740 / monitor.getHeight());
+          }
+        });
+    tabs.addTab("計測モニター", monitor);
+    add(tabs, BorderLayout.CENTER);
+    JPanel footer = new JPanel(new BorderLayout());
+    footer.setBorder(BorderFactory.createEmptyBorder(6, 15, 8, 15));
+    JPanel logging = new JPanel(new FlowLayout(FlowLayout.LEFT));
+    record =
+        button(
+            "記録開始",
+            () -> {
+              try {
+                data.start(false);
+              } catch (Exception e) {
+                report(e);
+              }
+            });
+    endRecord = button("記録停止", data::stop);
+    save = button("ログを保存", this::saveLog);
+    logging.add(record);
+    logging.add(endRecord);
+    logging.add(save);
+    footer.add(logging, BorderLayout.NORTH);
+    footer.add(message, BorderLayout.SOUTH);
+    add(footer, BorderLayout.SOUTH);
+    setSize(1280, 930);
+    setMinimumSize(new Dimension(1160, 850));
+    setLocationRelativeTo(null);
+    new javax.swing.Timer(100, e -> refresh()).start();
+    Runtime.getRuntime()
+        .addShutdownHook(
+            new Thread(
+                () -> {
+                  try {
+                    if (drive != null) {
+                      drive.write("\u0018");
+                      drive.close();
+                    }
+                  } catch (Exception ignored) {
+                  }
+                  data.stop();
+                }));
+  }
+
+  interface Work {
+    void run() throws Exception;
+  }
+
+  void task(Work action) {
+    if (busy || closing) return;
+    busy = true;
+    worker.execute(
+        () -> {
+          try {
+            action.run();
+          } catch (Exception ex) {
+            report(ex);
+          } finally {
+            busy = false;
+          }
+        });
+  }
+
+  void status(String text) {
+    if (SwingUtilities.isEventDispatchThread()) message.setText(text);
+    else SwingUtilities.invokeLater(() -> message.setText(text));
+  }
+
+  void report(Exception ex) {
+    status("エラー　" + ex.getMessage());
+    System.err.println(ex);
+  }
+
+  void fault(String text) {
+    needsReset = true;
+    Arrays.fill(origins, false);
+    if (run != null) run.cancel();
+    else if (drive != null && drive.live) drive.write("!");
+    data.scan.mark(ScanSamples.EMPTY);
+    status(text);
+  }
+
+  void connection(boolean motor) {
+    task(
+        () -> {
+          Device old = motor ? drive : sensor;
+          if (old != null) {
+            if (motor) {
+              old.write("\u0018");
+              Arrays.fill(origins, false);
+              drive = null;
+            } else {
+              sensor = null;
+              data.stop();
+            }
+            old.close();
+            return;
+          }
+          String name = (String) (motor ? drivePort : sensorPort).getSelectedItem();
+          if (name == null) throw new IOException("COMポートを選択してください。");
+          String other = (String) (motor ? sensorPort : drivePort).getSelectedItem();
+          if (name.equals(other)) throw new IOException("同一COMを両機器に指定できません。");
+          if (!motor) data.resetStream();
+          Device d =
+              new Device(
+                  name,
+                  motor,
+                  data,
+                  drive,
+                  this::fault,
+                  prefs.getBoolean("dtr", true),
+                  prefs.getBoolean("rts", false));
+          try {
+            d.identify();
+            if (motor) {
+              drive = d;
+              needsReset = false;
+              Arrays.fill(origins, false);
+            } else sensor = d;
+            status("接続先を確認しました　" + name);
+          } catch (Exception ex) {
+            d.close();
+            throw ex;
+          }
+        });
+  }
+
+  void command(String line) throws Exception {
+    Device d = drive;
+    if (d == null || !d.live || !d.identified) throw new IOException("GRBL接続を確認してください。");
+    d.replies.clear();
+    d.write(line + "\n");
+    long end = System.nanoTime() + 120_000_000_000L;
+    while (System.nanoTime() < end) {
+      if (closing || (needsReset && !line.equals("$X"))) throw new IOException("リセットが必要です。");
+      String s = d.replies.poll();
+      if ("ok".equals(s)) return;
+      if (s != null && (s.startsWith("error") || s.startsWith("ALARM"))) throw new IOException(s);
+      Thread.sleep(5);
+    }
+    throw new IOException("GRBL応答タイムアウト");
+  }
+
+  void idle() throws Exception {
+    command("G4 P0.01");
+    drive.replies.clear();
+    long deadline = System.nanoTime() + 120_000_000_000L;
+    while (System.nanoTime() < deadline) {
+      drive.write("?");
+      Thread.sleep(100);
+      if (drive.state.equals("Idle") && drive.coordinateValid) return;
+      if (needsReset || closing) throw new IOException("中断");
+    }
+    throw new IOException("停止確認タイムアウト");
+  }
+
+  void check(double[] a) throws IOException {
+    if (!limitsReady) throw new IOException("装置設定で各軸の可動範囲を確定してください。");
+    for (int j = 0; j < 4; j++)
+      if (origins[j] && (a[j] < low[j] || a[j] > high[j]))
+        throw new IOException("" + "XYZA".charAt(j) + "軸ソフトリミット　" + a[j]);
+  }
+
+  void move(double[] a, double feed) throws Exception {
+    check(a);
+    command("G21 G90 G54");
+    command(
+        String.format(
+            Locale.ROOT, "G01 X%.6f Y%.6f Z%.6f A%.6f F%.3f", a[0], a[1], a[2], a[3], feed));
+    idle();
+  }
+
+  void jog(int axis, int sign) {
+    if (run != null || needsReset) return;
+    task(
+        () -> {
+          double amount = ScanPlan.number(steps[axis].getSelectedItem().toString()) * sign;
+          double feed = ScanPlan.number(feeds[axis].getText());
+          if (feed <= 0) throw new IOException("送りは正数です。");
+          if (!origins[axis] && (Math.abs(amount) > 1 || feed > 60))
+            throw new IOException("原点未確定時は1以下、送り60以下にしてください。");
+          double[] a = drive.coords();
+          a[axis] += amount;
+          move(a, feed);
+        });
+  }
+
+  void register(int axis) {
+    if (run != null || needsReset) return;
+    task(
+        () -> {
+          command("G21 G90 G54");
+          command("G10 L20 P1 " + "XYZA".charAt(axis) + "0");
+          drive.coordinateValid = false;
+          drive.wco = null;
+          idle();
+          origins[axis] = true;
+        });
+  }
+
+  void imuZero(int axis) {
+    if (run != null || needsReset) return;
+    task(
+        () -> {
+          if (sensor == null) throw new IOException("IMU接続が必要です。");
+          data.scan.requestClock(System.nanoTime());
+          sensor.write("?");
+          Thread.sleep(150);
+          for (int i = 0; i < 3; i++) {
+            data.scan.healthy();
+            double[] p =
+                data.scan.stable(System.nanoTime() - 1_000_000_000L, (long) (window * 1e9), enter);
+            if (p == null) {
+              Thread.sleep(500);
+              continue;
+            }
+            double e = axis == 2 ? -p[0] : ScanPlan.angleError(0, p[1]);
+            if (Math.abs(e) <= tolerance) return;
+            if (Math.abs(e) > 5) throw new IOException("実測0°合わせは5°以内から行ってください。");
+            double[] a = drive.coords();
+            a[axis] += e;
+            move(a, 30);
+            Thread.sleep(500);
+          }
+          throw new IOException("実測0°合わせ未達。姿勢を確認してください。");
+        });
+  }
+
+  void readPlan(Path path) {
+    if (run != null) return;
+    try {
+      ScanPlan p = ScanPlan.read(path);
+      for (ScanPlan.Point pt : p.points) check(pt.axes);
+      plan = p;
+      planPath = path;
+      planText.setText(path + "\n\n" + Files.readString(path));
+      progress.setMaximum(p.points.size());
+      progress.setValue(0);
+      status("G-Code読込　" + p.points.size() + "点");
+    } catch (Exception ex) {
+      report(ex);
+    }
+  }
+
+  void startRun() {
+    if (run != null) {
+      run.pause(false);
+      return;
+    }
+    task(
+        () -> {
+          if (plan == null || sensor == null || !allOrigins())
+            throw new IOException("計画・IMU接続・全軸原点確定が必要です。");
+          for (ScanPlan.Point p : plan.points) check(p.axes);
+          data.start(true);
+          drive.replies.clear();
+          ScanRun r =
+              new ScanRun(
+                  new ScanRun.Link() {
+                    public void write(String b) {
+                      drive.write(b);
+                    }
+
+                    public String readLine() {
+                      return drive.replies.poll();
+                    }
+
+                    public void clock() {
+                      sensor.write("?");
+                    }
+
+                    public void status(String s) {
+                      AirDataController.this.status(s);
+                    }
+
+                    public void checkAxes(double[] a) throws IOException {
+                      check(a);
+                    }
+
+                    public void progress(int n) {
+                      SwingUtilities.invokeLater(() -> progress.setValue(n));
+                    }
+                  },
+                  data,
+                  plan,
+                  zPlay,
+                  aPlay,
+                  tolerance,
+                  window);
+          r.enter = enter;
+          r.leave = leave;
+          run = r;
+          progress.setValue(0);
+          try {
+            saveRunContext("running");
+            r.run();
+            saveRunContext("completed");
+            status("全点完了。ログを保存してください。");
+          } catch (Exception ex) {
+            r.cancel();
+            saveRunContext("interrupted: " + ex.getMessage());
+            needsReset = true;
+            throw ex;
+          } finally {
+            data.scan.mark(ScanSamples.EMPTY);
+            data.stop();
+            run = null;
+          }
+        });
+  }
+
+  void saveRunContext(String outcome) throws IOException {
+    Properties values = new Properties();
+    values.setProperty("application", "AirDataController 1.0");
+    values.setProperty("outcome", outcome);
+    values.setProperty("gcode", planText.getText());
+    values.setProperty("limits.low", Arrays.toString(low));
+    values.setProperty("limits.high", Arrays.toString(high));
+    values.setProperty("origin.confirmed", Arrays.toString(origins));
+    values.setProperty("controller.position", Arrays.toString(drive.coords()));
+    values.setProperty("imu.tolerance.deg", Double.toString(tolerance));
+    values.setProperty("still.window.seconds", Double.toString(window));
+    values.setProperty("still.thresholds", enter + "," + leave);
+    values.setProperty("backlash.deg", zPlay + "," + aPlay);
+    values.setProperty("demo", Boolean.toString(demo));
+    values.setProperty("grbl", drive.version);
+    values.setProperty("timestamp", java.time.Instant.now().toString());
+    try (Writer writer = Files.newBufferedWriter(Paths.get(data.pending + ".run.properties"))) {
+      values.store(writer, "AirDataController run context");
+    }
+  }
+
+  void stopRun() {
+    if (run != null) {
+      run.cancel();
+      needsReset = true;
+      status("ホールドを指令しました。リセットで残留指令を破棄してください。");
+    }
+  }
+
+  void resetDrive() {
+    needsReset = true;
+    Arrays.fill(origins, false);
+    if (run != null) run.cancel();
+    if (drive != null && drive.live) {
+      drive.write("\u0018");
+      drive.coordinateValid = false;
+    }
+    data.scan.mark(ScanSamples.EMPTY);
+    status("リセット。アンロック後に各軸の原点を確認してください。");
+  }
+
+  boolean allOrigins() {
+    for (boolean o : origins) if (!o) return false;
+    return true;
+  }
+
+  void refresh() {
+    if (sensor != null) sensor.partner = drive;
+    boolean connected = drive != null && drive.live && drive.identified;
+    boolean ready =
+        connected
+            && drive.coordinateValid
+            && System.nanoTime() - drive.stateAt < 1_000_000_000L
+            && drive.state.equals("Idle")
+            && !needsReset
+            && !busy
+            && run == null;
+    if (connected) {
+      drive.write("?");
+      if (!busy) drive.replies.clear();
+    }
+    double[] pos = connected ? drive.coords() : new double[4];
+    for (int j = 0; j < 4; j++) {
+      coords[j].setText(
+          connected
+              ? String.format(Locale.ROOT, "%.3f / %s", pos[j], origins[j] ? "確定" : "未確定")
+              : "— / 未確定");
+      minus[j].setEnabled(ready);
+      plus[j].setEnabled(ready);
+      zero[j].setEnabled(ready);
+    }
+    zAlign.setEnabled(ready && sensor != null);
+    aAlign.setEnabled(ready && sensor != null);
+    home.setEnabled(ready && allOrigins());
+    driveOpen.setText(drive == null ? "開く" : "閉じる");
+    sensorOpen.setText(sensor == null ? "開く" : "閉じる");
+    driveOpen.setEnabled(!busy && run == null);
+    sensorOpen.setEnabled(!busy && run == null && !data.recording);
+    drivePort.setEnabled(drive == null && !busy);
+    sensorPort.setEnabled(sensor == null && !busy);
+    reset.setEnabled(connected);
+    unlock.setEnabled(connected && !busy && drive.state.startsWith("Alarm"));
+    play.setEnabled(
+        run != null
+            ? run.paused
+            : ready && sensor != null && plan != null && allOrigins() && data.pending == null);
+    pause.setEnabled(run != null && !run.paused);
+    stop.setEnabled(run != null);
+    load.setEnabled(!busy);
+    latest.setEnabled(!busy);
+    settings.setEnabled(!busy);
+    record.setEnabled(sensor != null && !data.recording && data.pending == null && run == null);
+    endRecord.setEnabled(data.recording && run == null);
+    save.setEnabled(!busy && !data.recording && data.pending != null);
+    Telemetry.View v = data.snapshot(from, to);
+    pose.setText(
+        String.format(
+            Locale.ROOT,
+            "  %sGRBL %s    IMU Pitch %.2f° / Roll %.2f°    受信 %,d行 / 不正 %,d行    記録 %,d行",
+            demo ? "【模擬接続】 " : "",
+            connected ? drive.state : "未接続",
+            v.current[7],
+            v.current[8],
+            data.received,
+            data.invalid,
+            data.written));
+    progress.setString(
+        progress.getValue()
+            + " / "
+            + progress.getMaximum()
+            + " 点（"
+            + (int) (progress.getPercentComplete() * 100)
+            + "%）");
+    monitor.repaint();
+    try {
+      Files.writeString(shared.resolve("monitor.active"), "active");
+      Path request = shared.resolve("show-monitor");
+      if (Files.exists(request)) {
+        String s = Files.readString(request);
+        if (s.equals("latest") && busy) return;
+        Files.delete(request);
+        setVisible(true);
+        toFront();
+        if (s.equals("latest") && !busy) readPlan(shared.resolve("latest.nc"));
+      }
+    } catch (IOException ex) {
+      report(ex);
+    }
+  }
+
+  void settings() {
+    JPanel p = new JPanel(new GridLayout(0, 3, 6, 6));
+    ArrayList<JTextField> f = new ArrayList<>();
+    p.add(new JLabel("軸"));
+    p.add(new JLabel("下限"));
+    p.add(new JLabel("上限"));
+    for (int j = 0; j < 4; j++) {
+      p.add(new JLabel("" + "XYZA".charAt(j)));
+      for (double n : new double[] {low[j], high[j]}) {
+        JTextField t = new JTextField("" + n);
+        f.add(t);
+        p.add(t);
+      }
+    }
+    String[] names = {
+      "到達許容偏差 [°]", "静定窓 [秒]", "静止開始全幅 [°]", "静止解除全幅 [°]", "Z 推定バックラッシュ [°]", "A 推定バックラッシュ [°]"
+    };
+    double[] values = {tolerance, window, enter, leave, zPlay, aPlay};
+    for (int i = 0; i < names.length; i++) {
+      p.add(new JLabel(names[i]));
+      JTextField t = new JTextField("" + values[i]);
+      f.add(t);
+      p.add(t);
+      p.add(new JLabel(""));
+    }
+    JCheckBox dtr = new JCheckBox("DTR", prefs.getBoolean("dtr", true)),
+        rts = new JCheckBox("RTS", prefs.getBoolean("rts", false));
+    p.add(new JLabel("CNCjs接続設定"));
+    p.add(dtr);
+    p.add(rts);
+    if (JOptionPane.showConfirmDialog(this, p, "装置設定・原点からの可動範囲", JOptionPane.OK_CANCEL_OPTION)
+        != JOptionPane.OK_OPTION) return;
+    try {
+      double[] a = f.stream().mapToDouble(t -> ScanPlan.number(t.getText())).toArray();
+      for (int j = 0; j < 4; j++)
+        if (a[j * 2] >= a[j * 2 + 1] || a[j * 2] > 0 || a[j * 2 + 1] < 0)
+          throw new IOException("軸範囲は原点を含み、下限<上限にしてください。");
+      if (a[8] <= 0
+          || a[9] < .05
+          || a[9] > 2
+          || a[10] <= 0
+          || a[11] <= a[10]
+          || a[12] < 0
+          || a[13] < 0) throw new IOException("静定・補正設定を確認してください。");
+      for (int j = 0; j < 4; j++) {
+        low[j] = a[j * 2];
+        high[j] = a[j * 2 + 1];
+        prefs.putDouble("low" + j, low[j]);
+        prefs.putDouble("high" + j, high[j]);
+      }
+      tolerance = a[8];
+      window = a[9];
+      enter = a[10];
+      leave = a[11];
+      zPlay = a[12];
+      aPlay = a[13];
+      limitsReady = true;
+      prefs.putBoolean("limitsReady", true);
+      prefs.putBoolean("dtr", dtr.isSelected());
+      prefs.putBoolean("rts", rts.isSelected());
+      for (int i = 0; i < values.length; i++) prefs.putDouble("control" + i, a[8 + i]);
+    } catch (Exception ex) {
+      report(ex);
+    }
+  }
+
+  void saveLog() {
+    JFileChooser f = new JFileChooser();
+    f.setSelectedFile(
+        new File(
+            "airdata_"
+                + java.time.LocalDateTime.now()
+                    .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"))
+                + ".csv"));
+    if (f.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return;
+    Path path = f.getSelectedFile().toPath();
+    if (!path.toString().toLowerCase().endsWith(".csv")) path = Paths.get(path + ".csv");
+    if (Files.exists(path)
+        && JOptionPane.showConfirmDialog(
+                this, "既存ファイルを置き換えますか？", "上書き確認", JOptionPane.YES_NO_OPTION)
+            != JOptionPane.YES_OPTION) return;
+    final Path target = path;
+    task(
+        () -> {
+          data.save(target);
+          status("保存しました　" + target);
+        });
+  }
+
+  void monitorClick(int x, int y) {
+    try {
+      if (PanelArt.RAW_TAB.contains(x, y)) {
+        active = raw;
+        return;
+      }
+      if (PanelArt.CAL_TAB.contains(x, y)) {
+        active = calibrated;
+        return;
+      }
+      if (PanelArt.LOAD.contains(x, y) && active.calibrated) {
+        JFileChooser f = new JFileChooser();
+        if (f.showOpenDialog(this) == JFileChooser.APPROVE_OPTION)
+          calibration = Calibration.load(f.getSelectedFile().toPath());
+        return;
+      }
+      if (PanelArt.FILTER.contains(x, y)) {
+        String s = JOptionPane.showInputDialog(this, "表示用LPF係数（0 < k ≦ 1）", data.getFilterGain());
+        if (s != null) data.setFilterGain(ScanPlan.number(s));
+        return;
+      }
+      for (int j = 5; j < 8; j++)
+        if (active.buttons[j].contains(x, y)) {
+          String s =
+              JOptionPane.showInputDialog(
+                  this,
+                  "縦軸下限, 上限, 共通開始秒, 終了秒",
+                  active.low[j - 5] + "," + active.high[j - 5] + "," + from + "," + to);
+          if (s != null) {
+            double[] a = Arrays.stream(s.split(",")).mapToDouble(ScanPlan::number).toArray();
+            if (a.length != 4 || a[0] >= a[1] || a[2] < -600 || a[3] > 0 || a[2] >= a[3])
+              throw new IOException("表示範囲が不正です。");
+            active.low[j - 5] = (float) a[0];
+            active.high[j - 5] = (float) a[1];
+            from = (int) a[2];
+            to = (int) a[3];
+          }
+          return;
+        }
+      if (active.buttons[2].contains(x, y) && record.isEnabled()) record.doClick();
+      if (active.buttons[3].contains(x, y) && endRecord.isEnabled()) endRecord.doClick();
+      if (active.buttons[4].contains(x, y) && save.isEnabled()) save.doClick();
+    } catch (Exception ex) {
+      report(ex);
+    }
+  }
+
+  void generator() {
+    try {
+      Path heartbeat = shared.resolve("generator.active");
+      if (Files.exists(heartbeat)
+          && System.currentTimeMillis() - Files.getLastModifiedTime(heartbeat).toMillis() < 4000) {
+        Files.writeString(shared.resolve("show-generator"), "show");
+        return;
+      }
+      new ProcessBuilder(
+              Files.readString(shared.resolve("python.txt")).trim(),
+              Files.readString(shared.resolve("generator.txt")).trim())
+          .start();
+    } catch (Exception ex) {
+      report(ex);
+    }
+  }
+
+  void shutdown() {
+    if (closing) return;
+    resetDrive();
+    closing = true;
+    worker.shutdownNow();
+    if (sensor != null) sensor.close();
+    if (drive != null) drive.close();
+    data.stop();
+    if (data.pending != null) JOptionPane.showMessageDialog(this, "未保存ログを保持しました\n" + data.pending);
+    try {
+      Files.deleteIfExists(shared.resolve("monitor.active"));
+      lock.release();
+      lockChannel.close();
+    } catch (IOException ex) {
+      report(ex);
+    }
+    dispose();
+    System.exit(0);
+  }
+
+  public static void main(String[] args) {
+    SwingUtilities.invokeLater(
+        () -> {
+          try {
+            for (Object key : UIManager.getDefaults().keySet())
+              if (key.toString().endsWith(".font"))
+                UIManager.put(key, new Font("Noto Sans CJK JP", 0, 14));
+            new AirDataController(Arrays.asList(args).contains("--demo")).setVisible(true);
+          } catch (Exception ex) {
+            JOptionPane.showMessageDialog(null, ex.getMessage());
+          }
+        });
+  }
+}

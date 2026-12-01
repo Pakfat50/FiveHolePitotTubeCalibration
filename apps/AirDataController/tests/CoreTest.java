@@ -1,0 +1,43 @@
+import java.nio.file.*;
+
+/** 静定ゲートと反転補償、未解釈命令の拒否を決定的な入力で検証する。 */
+public class CoreTest {
+  static void require(boolean value, String reason) {
+    if (!value) throw new AssertionError(reason);
+  }
+
+  public static void main(String[] args) throws Exception {
+    ScanPlan.Axis axis = new ScanPlan.Axis(.5);
+    require(axis.move(10) == 10, "初回");
+    axis.direction = 1;
+    require(axis.move(11) == 11, "同方向");
+    require(axis.move(10) == 9.5, "反転補償");
+    require(axis.move(9) == 8.5, "歯面オフセット維持");
+    ScanSamples samples = new ScanSamples();
+    long start = System.nanoTime();
+    samples.requestClock(start);
+    samples.clock(0, start + 2_000_000);
+    samples.gate(start, 20_000_000, .2, .4, .3, 0, 0);
+    // 窓成立は3回目。以後9回成立しても保持を開始しない。
+    for (int i = 1; i <= 11; i++) samples.add(i * 10, 0, 0, start + i * 10_000_000L + 2_000_000);
+    require(samples.qualified() == 0, "9回ではOFF");
+    samples.add(120, 0, 0, start + 122_000_000);
+    require(samples.qualified() != 0, "10回でON");
+    samples.add(130, .3, 0, start + 132_000_000);
+    require(samples.qualified() != 0, "ヒステリシス中間帯を維持");
+    samples.add(140, .4, 0, start + 142_000_000);
+    require(samples.qualified() == 0, "解除閾値でOFF");
+    samples.mark("1,1,0,0,0,0,0,0");
+    String row = samples.add(200, 0, 0, start + 202_000_000);
+    require(row.equals(ScanSamples.EMPTY), "欠測時は保持ログをOFF");
+    Path path = Files.createTempFile("unsafe-", ".nc");
+    Files.writeString(path, "G91\nG21\nG90\nG94\nG01 X0 Y0 Z0 A0 F60\nG04 P1\n");
+    try {
+      ScanPlan.read(path);
+      throw new AssertionError("未知の座標効果を拒否");
+    } catch (java.io.IOException expected) {
+    }
+    Files.delete(path);
+    System.out.println("PASS 反転補償、連続10回、ヒステリシス、欠測保持解除、計画拒否");
+  }
+}

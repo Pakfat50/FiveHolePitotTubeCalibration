@@ -72,16 +72,16 @@ def entry(parent,i,title,default):
     return v
 params=[entry(settings,i,n,d) for i,(n,d) in enumerate([
     ('静定中の各軸の最大振れ幅 [°]','0.3'),('最短静定時間 [s]','1.0'),
-    ('平均から除く前後の時間 [s/端]','0.15'),('流れ角の格子間隔 [°]','1.0')])]
+    ('平均から除く前後の時間 [s/端]','0.15'),('流れ角の格子間隔 [°]','1.0'),('目標偏差の採用閾値 [°]','0.3')])]
 result=tk.StringVar(value='計測CSVを追加してください。')
 def parameters():
-    width,duration,trim,step=[float(v.get()) for v in params]
-    if not np.isfinite([width,duration,trim,step]).all() or min(width,duration,step)<=0 or trim<0 or duration<=2*trim:
+    width,duration,trim,step,target_tol=[float(v.get()) for v in params]
+    if not np.isfinite([width,duration,trim,step,target_tol]).all() or min(width,duration,step,target_tol)<=0 or trim<0 or duration<=2*trim:
         raise ValueError('静定幅・格子間隔は正、最短時間は前後除外時間の合計より大きくしてください。')
-    return width,duration,trim,step
+    return width,duration,trim,step,target_tol
 
 def analyze(p,settings):
-    return analyze_intervals(logs[p],p,float(files.set(p,'q')),*settings[:3])
+    return analyze_intervals(logs[p],p,float(files.set(p,'q')),*settings[:3],settings[4])
 
 def refresh_calibration_identity():
     if coef is None:

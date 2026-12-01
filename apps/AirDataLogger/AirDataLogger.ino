@@ -221,6 +221,15 @@ void loop() {
 
 void loop1() {
     const uint32_t startedAt = micros();
+    // 制御応答は計測行の間だけに挿入する。通常接続では18列TSVのみを送信する。
+    if (Serial.available()) {
+        int request = Serial.read();
+        if (request == 'I') Serial.println(F("#AIRDATA 1"));
+        if (request == '?') {
+            Serial.print(F("#CLOCK "));
+            Serial.println(millis());
+        }
+    }
     const uint32_t timestampMs = millis();
 
     // 読み取りエラー時の値の扱いを保つため、バッファはループ間で保持する。

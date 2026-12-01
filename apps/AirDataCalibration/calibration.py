@@ -21,7 +21,11 @@ def read_log(path):
                 return float(value)
             except (ValueError, TypeError):
                 return np.nan
-        return np.asarray([[number(row[k]) for k in FIELDS] for row in reader], float).reshape(-1,6)
+        columns = FIELDS
+        if 'settle_cmd' in reader.fieldnames:
+            columns += ('settle_cmd', 'point_id', 'target_pitch_deg', 'target_roll_deg')
+        return np.asarray([[number(row.get(k)) for k in columns] for row in reader],
+                          float).reshape(-1, len(columns))
 
 
 def flow_angles(pitch, roll):
@@ -36,9 +40,10 @@ def stable_points(path, qref, width, min_sec, trim):
     return analyze_intervals(read_log(path), path, qref, width, min_sec, trim)[0]
 
 
-def analyze_intervals(raw, path, qref, width, min_sec, trim):
+def analyze_intervals(raw, path, qref, width, min_sec, trim, target_tol=0.3):
     """平均値と使用した行の半開区間を返す。角度の展開は作業コピーで行う。"""
-    data = raw.copy()
+    data = raw[:, :6].copy()
+    marked = raw.shape[1] >= 8
     points = []
     intervals = []
     start = 0
@@ -52,6 +57,10 @@ def analyze_intervals(raw, path, qref, width, min_sec, trim):
         if len(b)<2:
             return
         pitch,roll,total,aoa,aos = b[:,1:].mean(axis=0)
+        if marked:
+            z,a=raw[start+first,8:10]
+            if not (abs(z-pitch)<target_tol and abs((a-roll+180)%360-180)<target_tol):
+                return
         if total<=0 or abs(pitch)>=90:
             return
         alpha,beta = flow_angles(pitch,roll)
@@ -61,11 +70,12 @@ def analyze_intervals(raw, path, qref, width, min_sec, trim):
                            total_Pa=total,aoa_Pa=aoa,aos_Pa=aos,qref_Pa=qref))
     # 欠測や時刻断絶をまたいで別姿勢を連結しない。
     for i,row in enumerate(data):
-        if not np.isfinite(row).all():
+        if (marked and (raw[i,6] != 1 or not np.isfinite(raw[i,7]))) or not np.isfinite(row).all():
             finish(i)
             start=i+1
             continue
-        if i>start and not (0 < row[0]-data[i-1,0] <= 50):
+        if i>start and (not (0 < row[0]-data[i-1,0] <= 50) or
+                        (marked and raw[i,7] != raw[i-1,7])):
             finish(i)
             start=i
         if i==start:
@@ -130,7 +140,7 @@ def write_rows(path, rows):
 
 def compare_samples(raw, qref, coef):
     """CSV各行の推定値と真値を、迎角・横滑り角・動圧の列順で返す。"""
-    time,pitch,roll,total,aoa,aos = raw.T
+    time,pitch,roll,total,aoa,aos = raw[:, :6].T
     valid = np.isfinite(time) & np.isfinite(total) & (total > 0) & np.isfinite(aoa) & np.isfinite(aos)
     predicted = np.full((len(raw),3),np.nan)
     with np.errstate(over='ignore',invalid='ignore',divide='ignore'):

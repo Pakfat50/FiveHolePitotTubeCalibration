@@ -1,0 +1,35 @@
+# AirDataController
+
+4軸の手動調整・IMUによる位置確認付き自動走査と、AirDataMonitorの計測・記録をまとめたデスクトップアプリ。運転仕様は[仕様書](specification.md)、受入項目は[試験仕様](test_specification.md)を参照。
+
+## 起動
+
+Windows 11ではPython 3.10以上とJDK 17以上を使用する。Java Swingで構成し、計測画面の描画・較正換算は既存MonitorのJavaコードを取り込んだ。Pythonは生成アプリとの相互起動とJavaのビルド起動に用いる。
+
+1. JDKの`bin`をPATHへ追加するか、`JAVA_HOME`を設定する。
+2. [jSerialComm 2.11.0](https://repo.maven.apache.org/maven2/com/fazecast/jSerialComm/2.11.0/jSerialComm-2.11.0.jar)をブラウザで取得し、このフォルダの`lib/jSerialComm-2.11.0.jar`へ配置する。SHA-256は`c61e6b567c395d5e35d942806998e45b296658cc14d24c1abb410ed0785ba6cd`。`AIRDATA_SERIAL_JAR`で別の配置先も指定できる。
+3. `start.bat`を実行する。コマンドラインでは`python launch.py`を実行する。
+4. 画面のみ確認する場合は`python launch.py --demo`で起動する。模擬接続と表示し、実ポートを列挙しない。
+
+jarとJDKは事前に取得してオフラインPCへ転送できる。起動時のダウンロードは行わない。共有先はユーザー別の`.fivehole-calibration`。未保存ログは同フォルダの`unsaved`に保持する。装置設定はJava Preferencesに保存する。
+
+## 実機での初回操作
+
+- RP2040には本ブランチのAirDataLoggerを書き込む。要求`I`への識別応答は`#AIRDATA 1`、要求`?`への同期応答は`#CLOCK <millis>`。通常の18列TSVは維持する。
+- 装置設定で各軸の原点からの可動範囲を入力する。CNCjsで使用したDTR/RTSに合わせる。初期候補はDTR ON / RTS OFF、115200 baud。GRBLは起動応答・版・4軸座標・`$13=0`を確認する。USB識別情報から明らかな機器逆指定を拒否し、通信応答でも機種を確認する。
+- GRBL起動ブロックに自動移動が含まれないことを確認する。接続後に必要に応じてアンロックする。各軸を有限量で寸動し、個別にゼロ登録する。原点未確定時は1以下・送り60以下で制限する。
+- 生成アプリの「AirDataControllerへ送る」で最新G-Codeを選択する。読み込みだけでは移動せず、全軸原点と両接続を確認して▶で開始する。
+- 通常は各点へ1回移動し、静定後の偏差が許容外ならゲイン1で最大2回補正する。Z/A推定バックラッシュは任意設定。保持時間は静止条件・到達条件が新しいサンプルで10回連続成立した後に数える。
+- Ⅱはホールド、▶は再開。■で走査を中断した場合はリセットで残留指令を破棄してから原点を再確認する。リセットとアンロックは別操作。終了時も保存案内の前にソフトリセットを送信する。
+
+GRBLのみで手動調整、RP2040のみで単独計測ができる。生・較正モニター、係数読込、表示LPF、表示範囲、18列生CSV保存を備える。走査CSVは指令8列を末尾に追加する。同期境界が不確かな行は点・目標を空欄、保持0で記録し、後処理から除外する。走査設定と計画・版・終了結果はCSVと同名の`.run.properties`へ保存する。
+
+## 検証
+
+2026-12-01にLinux上のJDK 21でビルドし、実ウィンドウを起動して模擬GRBL・RP2040を通した操作を確認した。[検証結果](verification.md)に実施項目と実機での残確認を記載する。
+
+![模擬接続での走査画面](figures/actual_scan.png)
+
+![生データ画面](figures/actual_monitor_raw.png)
+
+![較正データ画面・係数未選択](figures/actual_monitor_calibrated.png)

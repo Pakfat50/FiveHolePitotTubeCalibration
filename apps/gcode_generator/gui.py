@@ -5,6 +5,7 @@ from tkinter import filedialog, ttk
 
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 
+import handoff
 from models import AxisLimits, AxisRange, CalibrationPlan, CalibrationSettings, ValidationResult
 from repositories import SettingsLoadError
 
@@ -169,6 +170,9 @@ class MainWindow:
         self.simulation_button.pack(side="left", padx=(0, 8))
         self.gcode_button = ttk.Button(actions, text="Gコード生成", command=self._choose_generate_gcode)
         self.gcode_button.pack(side="left")
+        ttk.Button(actions, text="AirDataControllerを開く", command=self._open_monitor).pack(side="left")
+        self.send_button = ttk.Button(actions, text="AirDataControllerへ送る", command=self._send_plan)
+        self.send_button.pack(side="left")
 
     def _add_range_row(self, parent, row: int, label: str, minimum_key: str, maximum_key: str) -> None:
         """最小値・最大値を横並びにした入力行を追加する。"""
@@ -353,6 +357,7 @@ class MainWindow:
     def _update_button_widgets(self) -> None:
         """保持中の操作可否を実際のTkボタンへ反映する。"""
         if hasattr(self, "simulation_button"): self.simulation_button.configure(state="normal" if self.simulation_enabled else "disabled")
+        if hasattr(self, "send_button"): self.send_button.configure(state="normal" if self.gcode_enabled else "disabled")
         if hasattr(self, "gcode_button"): self.gcode_button.configure(state="normal" if self.gcode_enabled else "disabled")
 
     # 対応要求: REQ-INPUT-006, REQ-GUI-005
@@ -445,6 +450,29 @@ class MainWindow:
         except OSError as exc:
             self.status_message = f"Gコードを保存できません: {exc}"; self.modal_dialog_requested = False; self._refresh_status_widget(); return
         self.status_message = "Gコードを保存しました。"; self._refresh_status_widget()
+
+    def _open_monitor(self, latest=False):
+        """モニターを表示し、送信時には最新計画を選択する。"""
+        try:
+            handoff.open_monitor(lambda: filedialog.askopenfilename(
+                title="Processing本体・processing-java または書き出した AirDataMonitor を選択"), latest=latest)
+        except (OSError, ValueError) as exc:
+            self.status_message = f"モニター起動: {exc}"
+        self._refresh_status_widget()
+
+    def _send_plan(self):
+        """検証済みの較正計画を軸限界と一緒に引き渡す。"""
+        if not self.controller.can_generate():
+            return
+        settings = self.controller.get_current_settings()
+        plan = self.controller.get_current_plan()
+        try:
+            handoff.send_plan(self.gcode_generator.generate(plan, settings, self.initialization_text), settings.axis_limits)
+            self.status_message = "最新の較正計画をAirDataControllerへ渡しました。"
+            self._open_monitor(latest=True)
+        except OSError as exc:
+            self.status_message = f"計画を渡せません: {exc}"
+            self._refresh_status_widget()
 
     def _choose_generate_gcode(self) -> None:
         """Gコード保存先を選択する。"""

@@ -1,5 +1,6 @@
 """5孔ピトー管較正GUIアプリケーションのエントリポイント。"""
 
+import handoff
 import tkinter as tk
 from tkinter import font as tkfont, ttk
 
@@ -114,8 +115,29 @@ def build_application(root: tk.Tk) -> MainWindow:
 
 def main() -> None:
     """GUIアプリケーションを起動する。"""
+    instance = handoff.acquire_generator()
+    if instance is None:
+        return
     root = tk.Tk()
-    build_application(root).run()
+    handoff.remember_generator()
+
+    def check_activation():
+        """モニターからの切替要求をTkのイベントループ上で処理する。"""
+        active = handoff.SHARED / "generator.active"
+        active.touch()
+        request = handoff.SHARED / "show-generator"
+        if request.exists():
+            request.unlink(missing_ok=True)
+            root.deiconify()
+            root.lift()
+            root.focus_force()
+        root.after(1000, check_activation)
+    check_activation()
+    try:
+        build_application(root).run()
+    finally:
+        (handoff.SHARED / "generator.active").unlink(missing_ok=True)
+        instance.close()
 
 
 if __name__ == "__main__":
