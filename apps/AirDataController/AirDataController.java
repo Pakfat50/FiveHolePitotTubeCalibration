@@ -321,6 +321,13 @@ public final class AirDataController extends JFrame {
         return width * (index + 1) / count - width * index / count;
       }
     });
+    tabs.setForegroundAt(0, Color.WHITE);
+    tabs.setForegroundAt(1, PanelArt.INK);
+    tabs.addChangeListener(e -> {
+      for (int index = 0; index < tabs.getTabCount(); index++) {
+        tabs.setForegroundAt(index, index == tabs.getSelectedIndex() ? Color.WHITE : PanelArt.INK);
+      }
+    });
     add(tabs, BorderLayout.CENTER);
     JPanel footer = new JPanel(new BorderLayout());
     footer.setBorder(BorderFactory.createEmptyBorder(6, 0, 0, 0));

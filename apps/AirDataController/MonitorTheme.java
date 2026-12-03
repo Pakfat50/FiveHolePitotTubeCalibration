@@ -28,7 +28,7 @@ final class MonitorTheme {
     defaults.put("ProgressBar.foreground", color(PanelArt.ACCENT));
     defaults.put("ProgressBar.selectionBackground", color(PanelArt.INK));
     defaults.put("ProgressBar.selectionForeground", color(Color.WHITE));
-    defaults.put("TabbedPane.selected", color(new Color(220, 240, 236)));
+    defaults.put("TabbedPane.selected", color(PanelArt.ACCENT));
   }
 
   static JPanel section(String title, JPanel content) {
