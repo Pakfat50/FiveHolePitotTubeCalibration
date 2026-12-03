@@ -15,7 +15,7 @@ jarとJDKは事前に取得してオフラインPCへ転送できる。起動時
 
 ## 関連アプリ
 
-ウィンドウ最上段の「G-Code Generator」と「AirData Calibration」で、計画作成と較正解析のアプリを起動できる。起動にはControllerと同じPython環境を使う。Tkinterと、各アプリの説明に記載する依存ライブラリを事前に導入しておく。
+ウィンドウ最上段の「G-Code Generatorを起動」と「AirData Calibrationを起動」で、計画作成と較正解析のアプリを起動できる。起動にはControllerと同じPython環境を使う。Tkinterと、各アプリの説明に記載する依存ライブラリを事前に導入しておく。
 
 - [G-Code Generator](../gcode_generator/README.md)
 - [AirData Calibration](../AirDataCalibration/README.txt)

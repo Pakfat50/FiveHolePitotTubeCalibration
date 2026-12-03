@@ -957,10 +957,8 @@ public final class AirDataController extends JFrame {
   }
 
   private JButton ribbonButton(String title, Runnable action) {
-    JButton launch = button(title + "  ↗", action);
-    launch.setToolTipText(title + "を起動");
-    launch.getAccessibleContext().setAccessibleName(title + "を起動");
-    launch.setPreferredSize(new Dimension(launch.getPreferredSize().width, 52));
+    JButton launch = button(title + "を起動", action);
+    launch.setPreferredSize(new Dimension(launch.getPreferredSize().width, 26));
     return launch;
   }
 
