@@ -75,9 +75,11 @@ public final class AirDataController extends JFrame {
   private static JPanel controlRow(JPanel ports, JPanel actions) {
     JPanel row = new JPanel(new BorderLayout());
     row.setBackground(Color.WHITE);
-    ports.setOpaque(false);
     actions.setOpaque(false);
-    row.add(ports, BorderLayout.WEST);
+    if (ports != null) {
+      ports.setOpaque(false);
+      row.add(ports, BorderLayout.WEST);
+    }
     row.add(actions, BorderLayout.EAST);
     return row;
   }
@@ -114,8 +116,7 @@ public final class AirDataController extends JFrame {
           }
         });
     JPanel top = new JPanel(new BorderLayout());
-    JPanel driveConnection = new JPanel(new FlowLayout(FlowLayout.LEFT));
-    JPanel sensorConnection = new JPanel(new FlowLayout(FlowLayout.LEFT));
+    JPanel ports = new JPanel(new FlowLayout(FlowLayout.LEFT));
     drivePort = new JComboBox<>(Device.ports(true, demo));
     sensorPort = new JComboBox<>(Device.ports(false, demo));
     driveOpen = button("開く", () -> connection(true));
@@ -143,21 +144,22 @@ public final class AirDataController extends JFrame {
                       needsReset = false;
                     }));
     reset = button("リセット", this::resetDrive);
-    driveConnection.add(new JLabel("GRBL"));
-    driveConnection.add(drivePort);
-    driveConnection.add(driveOpen);
-    sensorConnection.add(new JLabel("RP2040 / IMU"));
-    sensorConnection.add(sensorPort);
-    sensorConnection.add(sensorOpen);
-    sensorConnection.add(refresh);
+    ports.add(new JLabel("GRBL"));
+    ports.add(drivePort);
+    ports.add(driveOpen);
+    ports.add(new JLabel("RP2040 / IMU"));
+    ports.add(sensorPort);
+    ports.add(sensorOpen);
+    ports.add(refresh);
     JPanel safety = new JPanel(new FlowLayout(FlowLayout.RIGHT));
     JPanel measurement = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+    safety.add(Box.createHorizontalStrut(12));
     safety.add(unlock);
     safety.add(reset);
 
     JPanel controls = new JPanel(new GridLayout(2, 1));
-    controls.add(controlRow(driveConnection, safety));
-    controls.add(controlRow(sensorConnection, measurement));
+    controls.add(controlRow(ports, safety));
+    controls.add(controlRow(null, measurement));
     top.add(controls, BorderLayout.CENTER);
     top.add(pose, BorderLayout.SOUTH);
     add(top, BorderLayout.NORTH);
