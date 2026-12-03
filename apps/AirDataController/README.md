@@ -45,3 +45,7 @@ GRBLのみで手動調整、RP2040のみで単独計測ができる。生・較�
 ![サンプルG-Codeを読み込んだ装置操作画面](figures/demo_current_operation.png)
 
 ![模擬の差圧・姿勢を表示した計測モニター画面](figures/demo_current_monitor.png)
+
+較正データタブでは、模擬差圧にサンプル係数 `cal_2f67.csv` を適用した推定動圧・迎角・横滑り角を表示する。
+
+![模擬差圧を換算した較正データ画面](figures/demo_current_calibrated.png)
