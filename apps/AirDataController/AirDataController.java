@@ -72,18 +72,6 @@ public final class AirDataController extends JFrame {
     return b;
   }
 
-  private static JPanel controlRow(JPanel ports, JPanel actions) {
-    JPanel row = new JPanel(new BorderLayout());
-    row.setBackground(Color.WHITE);
-    actions.setOpaque(false);
-    if (ports != null) {
-      ports.setOpaque(false);
-      row.add(ports, BorderLayout.WEST);
-    }
-    row.add(actions, BorderLayout.EAST);
-    return row;
-  }
-
   public AirDataController(boolean demo) throws IOException {
     super("AirDataController" + (demo ? " — 模擬接続" : ""));
     this.demo = demo;
@@ -151,15 +139,24 @@ public final class AirDataController extends JFrame {
     ports.add(sensorPort);
     ports.add(sensorOpen);
     ports.add(refresh);
-    JPanel safety = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-    JPanel measurement = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-    safety.add(Box.createHorizontalStrut(12));
+    JPanel safety = new JPanel(new GridLayout(2, 1, 0, 6));
     safety.add(unlock);
     safety.add(reset);
+    JPanel actionsGrid = new JPanel(new GridLayout(2, 3, 6, 6));
+    JPanel centeredActions = new JPanel(new GridBagLayout());
+    centeredActions.add(actionsGrid);
 
-    JPanel controls = new JPanel(new GridLayout(2, 1));
-    controls.add(controlRow(ports, safety));
-    controls.add(controlRow(null, measurement));
+    JPanel portColumn = new JPanel(new BorderLayout());
+    ((FlowLayout) ports.getLayout()).setVgap(0);
+    portColumn.add(ports, BorderLayout.NORTH);
+    JPanel controls = new JPanel(new BorderLayout(10, 0));
+    controls.setBackground(Color.WHITE);
+    controls.setBorder(BorderFactory.createEmptyBorder(5, 0, 5, 5));
+    for (JPanel group : new JPanel[] {ports, portColumn, safety, actionsGrid, centeredActions})
+      group.setOpaque(false);
+    controls.add(portColumn, BorderLayout.WEST);
+    controls.add(centeredActions, BorderLayout.CENTER);
+    controls.add(safety, BorderLayout.EAST);
     top.add(controls, BorderLayout.CENTER);
     top.add(pose, BorderLayout.SOUTH);
     add(top, BorderLayout.NORTH);
@@ -220,9 +217,9 @@ public final class AirDataController extends JFrame {
     stop = button("■ 停止", this::stopRun);
     actions.add(load);
     actions.add(latest);
-    safety.add(play, 0);
-    safety.add(pause, 1);
-    safety.add(stop, 2);
+    actionsGrid.add(play);
+    actionsGrid.add(pause);
+    actionsGrid.add(stop);
     scan.add(actions, BorderLayout.NORTH);
     planText.setEditable(false);
     planText.setFont(new Font(Font.MONOSPACED, 0, 15));
@@ -282,9 +279,9 @@ public final class AirDataController extends JFrame {
             });
     endRecord = button("計測停止", data::stop);
     save = button("ログ保存", this::saveLog);
-    measurement.add(record);
-    measurement.add(endRecord);
-    measurement.add(save);
+    actionsGrid.add(record);
+    actionsGrid.add(endRecord);
+    actionsGrid.add(save);
     footer.setBackground(Color.WHITE);
     logging.setOpaque(false);
     logging.setLayout(new BorderLayout(16, 0));
