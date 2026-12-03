@@ -20,6 +20,16 @@ public class PanelArt {
   public static final Rectangle CAL_TAB = new Rectangle(401, 9, 118, 34);
   public static final Rectangle LOAD = new Rectangle(535, 9, 142, 34);
   public static final Rectangle FILTER = new Rectangle(779, 696, 223, 33);
+  private static final int PLOT_COUNT = 3;
+  private static final int PLOTS_TOP = 122;
+  private static final int PLOT_GAP = 6;
+  private static final int PLOTS_HEIGHT =
+      FILTER.y + FILTER.height - PLOTS_TOP - PLOT_GAP * (PLOT_COUNT - 1);
+
+  private static int plotY(int index) {
+    return PLOTS_TOP + PLOTS_HEIGHT * index / PLOT_COUNT + PLOT_GAP * index;
+  }
+
   public final boolean calibrated;
   private final String[] plots;
 
@@ -47,7 +57,8 @@ public class PanelArt {
             : new String[] {"Total Δp", "AoA Δp", "AoS Δp"};
     int[] x = {18, 172, 333, 451, 569}, w = {146, 153, 110, 110, 133};
     for (int i = 0; i < 5; i++) buttons[i] = new Rectangle(x[i], 70, w[i], 36);
-    for (int i = 0; i < 3; i++) buttons[i + 5] = new Rectangle(29, 241 + 181 * i, 105, 27);
+    for (int i = 0; i < PLOT_COUNT; i++)
+      buttons[i + 5] = new Rectangle(29, plotY(i) + 119, 105, 27);
   }
 
   private void label(Graphics2D g, String s, int x, int y, int size, Color c, boolean bold) {
@@ -191,8 +202,9 @@ public class PanelArt {
   }
 
   private void plot(Graphics2D g, Telemetry.View v, int k) {
-    int y = 122 + 181 * k, left = 215, right = 745, top = y + 16, bottom = y + 142;
-    card(g, 16, y, 747, 175);
+    int y = plotY(k), cardBottom = plotY(k + 1) - PLOT_GAP;
+    int left = 215, right = 745, top = y + 16, bottom = cardBottom - 33;
+    card(g, 16, y, 747, cardBottom - y);
     label(g, title(k), 29, y + 37, calibrated ? 19 : 23, INK, true);
     num(g, reading(v.current[k], calibrated && k != 0, k != 0, ""), 147, y + 82, 29, COLORS[k]);
     label(g, unit(k), 31, y + 104, 15, MUTED, false);
