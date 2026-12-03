@@ -4,6 +4,7 @@ import java.io.*;
 import java.nio.channels.*;
 import java.nio.file.*;
 import java.util.*;
+import java.util.List;
 import java.util.concurrent.*;
 import java.util.prefs.Preferences;
 import javax.swing.*;
@@ -964,6 +965,48 @@ public final class AirDataController extends JFrame {
         });
   }
 
+  void chooseCalibration() throws IOException {
+    SortedMap<String, List<Path>> catalog = Calibration.list(shared.resolve("coefficients"));
+    JComboBox<String> serial = new JComboBox<>(catalog.keySet().toArray(String[]::new));
+    JComboBox<String> file = new JComboBox<>();
+    Runnable updateFiles = () -> {
+      file.removeAllItems();
+      String selected = (String) serial.getSelectedItem();
+      if (selected != null) {
+        for (Path entry : catalog.get(selected)) file.addItem(entry.getFileName().toString());
+      }
+    };
+    serial.addActionListener(event -> updateFiles.run());
+    updateFiles.run();
+
+    JPanel fields = new JPanel(new GridLayout(0, 2, 8, 6));
+    fields.add(new JLabel("ピトー管シリアル"));
+    fields.add(serial);
+    fields.add(new JLabel("較正データ"));
+    fields.add(file);
+    if (catalog.isEmpty()) {
+      fields.add(new JLabel("登録済みの較正データがありません。"));
+    }
+    Object[] options = catalog.isEmpty()
+        ? new Object[] {"CSVファイルを指定", "キャンセル"}
+        : new Object[] {"読み込む", "CSVファイルを指定", "キャンセル"};
+    int choice = JOptionPane.showOptionDialog(this, fields, "較正データの読み込み",
+        JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, options, options[0]);
+    Path selected;
+    if (!catalog.isEmpty() && choice == 0) {
+      selected = catalog.get((String) serial.getSelectedItem()).get(file.getSelectedIndex());
+    } else if (choice == (catalog.isEmpty() ? 0 : 1)) {
+      JFileChooser chooser = new JFileChooser();
+      if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
+      selected = chooser.getSelectedFile().toPath();
+    } else {
+      return;
+    }
+    calibration = Calibration.load(selected);
+    status("較正データを読み込みました　" + calibration.filename);
+    monitor.repaint();
+  }
+
   void monitorClick(int x, int y) {
     try {
       if (PanelArt.RAW_TAB.contains(x, y)) {
@@ -975,9 +1018,7 @@ public final class AirDataController extends JFrame {
         return;
       }
       if (PanelArt.LOAD.contains(x, y) && active.calibrated) {
-        JFileChooser f = new JFileChooser();
-        if (f.showOpenDialog(this) == JFileChooser.APPROVE_OPTION)
-          calibration = Calibration.load(f.getSelectedFile().toPath());
+        chooseCalibration();
         return;
       }
       if (PanelArt.FILTER.contains(x, y)) {

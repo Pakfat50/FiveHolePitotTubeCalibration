@@ -1,6 +1,7 @@
 """5孔ピトー管の静定点抽出、流れ角への変換、TM765型の較正。"""
 import csv
 import hashlib
+import tempfile
 from pathlib import Path
 import numpy as np
 from scipy.spatial import Delaunay
@@ -214,12 +215,40 @@ def calibration_digest(datasets, settings):
     return digest.hexdigest()
 
 
+def coefficient_rows(model, digest):
+    return [dict(power_aoa=i, power_aos=j, alpha_deg=a, beta_deg=b, q_factor=k,
+                 input_sha256=digest)
+            for (i,j), (a,b,k) in zip(TERMS, model)]
+
+
+def save_named_calibration(out, model, points, digest):
+    """同じフォルダ内で完全なCSVを書いてから公開する。"""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    companion = out.with_name(out.stem + '_points.csv')
+    with tempfile.TemporaryDirectory(dir=out.parent) as staging:
+        stage = Path(staging)
+        new_points, new_coefficients = stage / companion.name, stage / out.name
+        write_rows(new_points, points)
+        write_rows(new_coefficients, coefficient_rows(model, digest))
+        backup = stage / 'previous-points.csv'
+        if companion.exists():
+            backup.write_bytes(companion.read_bytes())
+        new_points.replace(companion)
+        try:
+            new_coefficients.replace(out)
+        except OSError:
+            if backup.exists():
+                backup.replace(companion)
+            else:
+                companion.unlink(missing_ok=True)
+            raise
+    return out
+
+
 def save_calibration(directory, model, points, digest):
     """通常はハッシュの先頭4桁で保存する。既存結果と衝突した場合だけ2桁ずつ延長する。"""
     directory.mkdir(parents=True, exist_ok=True)
-    rows = [dict(power_aoa=i, power_aos=j, alpha_deg=a, beta_deg=b, q_factor=k,
-                 input_sha256=digest)
-            for (i,j), (a,b,k) in zip(TERMS, model)]
+    rows = coefficient_rows(model, digest)
     for length in range(4, len(digest)+1, 2):
         stem = f'cal_{digest[:length]}'
         out = directory / f'{stem}.csv'

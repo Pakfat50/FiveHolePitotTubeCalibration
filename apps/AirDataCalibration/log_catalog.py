@@ -3,7 +3,20 @@ from datetime import datetime
 from pathlib import Path
 import re
 
-LOG_ROOT = Path.home() / ".fivehole-calibration" / "logs"
+SHARED = Path.home() / ".fivehole-calibration"
+LOG_ROOT = SHARED / "logs"
+COEFFICIENT_ROOT = SHARED / "coefficients"
+
+
+def calibration_name(serial, date):
+    serial, date = serial.strip(), date.strip()
+    if (re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", serial) is None
+            or re.fullmatch(r"CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9]", serial, re.IGNORECASE)):
+        raise ValueError("シリアルは半角英数字・ハイフン・アンダースコアで入力してください。")
+    if re.fullmatch(r"[0-9]{8}", date) is None:
+        raise ValueError("較正日を YYYYMMDD で入力してください。")
+    datetime.strptime(date, "%Y%m%d")
+    return serial, date
 
 
 def serials(root):

@@ -5,9 +5,9 @@ from tkinter import ttk, filedialog, simpledialog, messagebox
 import numpy as np
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
-from calibration import calibration_digest, read_coefficients, read_surface_points, save_calibration, read_log, analyze_intervals, fit, estimate, compare_samples, error_totals
+from calibration import calibration_digest, read_coefficients, read_surface_points, save_named_calibration, read_log, analyze_intervals, fit, estimate, compare_samples, error_totals
 from c_export import export_c
-from log_catalog import LOG_ROOT, calibration_dates, registered_logs, serials
+from log_catalog import COEFFICIENT_ROOT, LOG_ROOT, calibration_dates, calibration_name, registered_logs, serials
 from charts import SURFACES, time_history, surface_mesh, draw_surface, comparison_history
 
 sys.path.append(str(Path(__file__).resolve().parents[1]))
@@ -31,6 +31,7 @@ comparison=ttk.Frame(tabs,padding=8)
 for page, name in ((frame,'入力・較正'),(history,'時系列'),(surfaces,'3D較正曲面'),(comparison,'推定値と真値')):
     tabs.add(page,text=name)
 logs={}
+registered_session=None
 used_intervals={}
 coef=None
 mesh=None
@@ -45,6 +46,7 @@ files.pack(fill='both',expand=True)
 def ask_q(path,value=None):
     return simpledialog.askfloat('基準動圧',f'{path}\n基準動圧 [Pa]',parent=root,initialvalue=value,minvalue=0.000001)
 def add():
+    global registered_session
     for p in filedialog.askopenfilenames(parent=root,filetypes=[('計測CSV','*.csv')]):
         if files.exists(p): continue
         q=ask_q(p)
@@ -54,6 +56,7 @@ def add():
             except Exception as exc:
                 messagebox.showerror('CSV読込',str(exc),parent=root)
                 continue
+            registered_session = None
             files.insert('','end',iid=p,values=(p,q))
             files.selection_set(p)
             inputs_changed()
@@ -103,6 +106,7 @@ def add_registered():
         load_button.configure(state="normal" if dates else "disabled")
 
     def load_selection():
+        global registered_session
         selected_serial, selected_date = serial.get(), date.get()
         try:
             selected = registered_logs(LOG_ROOT, selected_serial, selected_date)
@@ -118,6 +122,7 @@ def add_registered():
         for path, pressure, data in loaded:
             logs[path] = data
             files.insert("", "end", iid=path, values=(path, pressure))
+        registered_session = (selected_serial, selected_date)
         inputs_changed()
         result.set(f"{selected_serial} / {selected_date} のログ {len(loaded)} 件を読み込みました。")
         dialog.destroy()
@@ -184,15 +189,30 @@ def run(save=True):
             return
         saved_csv=save_current()
         refresh_calibration_identity()
-        result.set(f'保存先：output/{saved_csv.name}')
+        if saved_csv is not None:
+            result.set(f'保存先：{saved_csv}')
     except Exception as exc: messagebox.showerror('較正',str(exc),parent=root)
 
 def save_current():
+    session = registered_session
+    if session is None:
+        serial = simpledialog.askstring('較正データの保存', 'ピトー管シリアル', parent=root)
+        if serial is None:
+            return None
+        date = simpledialog.askstring('較正データの保存', '較正日 (YYYYMMDD)', parent=root)
+        if date is None:
+            return None
+        session = (serial, date)
+    serial, date = calibration_name(*session)
+    destination = COEFFICIENT_ROOT / serial / f'{serial}_{date}.csv'
+    if destination.exists() and not messagebox.askyesno(
+            '較正データの保存', f'{destination.name} を置き換えますか？', parent=root):
+        return None
     for point in preview_points:
         vals=estimate(coef,*[point[k] for k in ('total_Pa','aoa_Pa','aos_Pa')])
         point.update(zip(('alpha_fit_deg','beta_fit_deg','q_fit_Pa'),vals))
     digest=calibration_digest(((logs[p],float(files.set(p,'q'))) for p in used_intervals),parameters())
-    return save_calibration(OUTPUT_DIR,coef,preview_points,digest)
+    return save_named_calibration(destination, coef, preview_points, digest)
 
 def generate_c():
     global saved_csv
@@ -201,6 +221,8 @@ def generate_c():
             raise ValueError('先に較正を実行するか、較正結果を読み込んでください。')
         if loaded_path is None and saved_csv is None:
             saved_csv=save_current()
+            if saved_csv is None:
+                return
             refresh_calibration_identity()
         header=export_c(OUTPUT_DIR/'C',coef,loaded_path or saved_csv)
         result.set(f'Cコード保存先：output/C/{header.name}')
@@ -227,7 +249,7 @@ def update_rmse(model,ranges):
 
 def load_result():
     global coef,mesh,used_intervals,loaded_path
-    filename=filedialog.askopenfilename(parent=root,title='較正結果読込',initialdir=OUTPUT_DIR if OUTPUT_DIR.is_dir() else OUTPUT_DIR.parent,
+    filename=filedialog.askopenfilename(parent=root,title='較正結果読込',initialdir=COEFFICIENT_ROOT if COEFFICIENT_ROOT.is_dir() else OUTPUT_DIR,
                                         filetypes=[('係数CSV','*.csv')])
     if not filename:
         return

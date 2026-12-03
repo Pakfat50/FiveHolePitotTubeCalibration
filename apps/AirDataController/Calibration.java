@@ -3,8 +3,15 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
+import java.util.SortedMap;
+import java.util.TreeMap;
+import java.util.regex.Pattern;
 
 /** AirDataCalibrationの3次係数を、描画用にコピーしたサンプルへ適用する。 */
 public final class Calibration {
@@ -13,6 +20,36 @@ public final class Calibration {
 
   private Calibration(Path file) {
     filename = file.getFileName().toString();
+  }
+
+  static SortedMap<String, List<Path>> list(Path root) throws IOException {
+    SortedMap<String, List<Path>> catalog = new TreeMap<>();
+    if (!Files.isDirectory(root)) return catalog;
+    try (var directories = Files.list(root)) {
+      for (Path directory : directories.filter(Files::isDirectory).toList()) {
+        String serial = directory.getFileName().toString();
+        Pattern name = Pattern.compile(Pattern.quote(serial) + "_([0-9]{8})\\.csv");
+        try (var paths = Files.list(directory)) {
+          List<Path> coefficients = paths.filter(Files::isRegularFile)
+              .filter(path -> isDatedCoefficient(name, path))
+              .sorted(Comparator.reverseOrder())
+              .toList();
+          if (!coefficients.isEmpty()) catalog.put(serial, coefficients);
+        }
+      }
+    }
+    return catalog;
+  }
+
+  private static boolean isDatedCoefficient(Pattern name, Path path) {
+    var match = name.matcher(path.getFileName().toString());
+    if (!match.matches()) return false;
+    try {
+      LocalDate.parse(match.group(1), DateTimeFormatter.BASIC_ISO_DATE);
+      return true;
+    } catch (DateTimeParseException ex) {
+      return false;
+    }
   }
 
   public static Calibration load(Path file) throws IOException {
