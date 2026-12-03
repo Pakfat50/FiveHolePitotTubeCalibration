@@ -34,7 +34,7 @@ public final class AirDataController extends JFrame {
       latest,
       settings;
   final JButton record, endRecord, save;
-  final JLabel commandTarget = new JLabel("指示値　Roll —　Pitch —　α —　β —");
+  private String commandTarget = "指示値　Roll —　Pitch —　α —　β —";
   double correctionFeed;
   final JLabel[] coords = new JLabel[4];
   final JButton[] minus = new JButton[4], plus = new JButton[4], zero = new JButton[4];
@@ -182,6 +182,7 @@ public final class AirDataController extends JFrame {
     position.insets.right = 0;
     controls.add(safety, position);
     top.add(controls, BorderLayout.CENTER);
+    top.add(Box.createVerticalStrut(pose.getPreferredSize().height), BorderLayout.SOUTH);
     add(top, BorderLayout.NORTH);
     JPanel operation = new JPanel(new BorderLayout(12, 12));
     operation.setBorder(BorderFactory.createEmptyBorder(14, 18, 14, 18));
@@ -283,8 +284,7 @@ public final class AirDataController extends JFrame {
     tabs.addTab("計測モニター", monitor);
     add(tabs, BorderLayout.CENTER);
     JPanel footer = new JPanel(new BorderLayout());
-    footer.setBorder(BorderFactory.createEmptyBorder(6, 15, 8, 15));
-    JPanel logging = new JPanel(new FlowLayout(FlowLayout.LEFT));
+    footer.setBorder(BorderFactory.createEmptyBorder(6, 0, 0, 0));
     record =
         button(
             "計測開始",
@@ -304,19 +304,19 @@ public final class AirDataController extends JFrame {
     actionsGrid.add(pause);
     actionsGrid.add(stop);
     footer.setBackground(Color.WHITE);
-    logging.setOpaque(false);
-    logging.setLayout(new BorderLayout(16, 0));
-    logging.add(commandTarget, BorderLayout.WEST);
-    logging.add(progress, BorderLayout.CENTER);
-    footer.add(logging, BorderLayout.NORTH);
+    footer.add(progress, BorderLayout.NORTH);
     JPanel statusLines = new JPanel(new GridLayout(2, 1));
     statusLines.setOpaque(false);
+    message.setBorder(BorderFactory.createEmptyBorder(2, 15, 2, 15));
+    pose.setBorder(BorderFactory.createEmptyBorder(2, 15, 2, 15));
+    pose.setOpaque(true);
+    pose.setBackground(PanelArt.BG);
     statusLines.add(message);
     statusLines.add(pose);
     footer.add(statusLines, BorderLayout.SOUTH);
     add(footer, BorderLayout.SOUTH);
-    setSize(1280, 930);
-    setMinimumSize(new Dimension(1160, 850));
+    setSize(1280, 960);
+    setMinimumSize(new Dimension(1160, 880));
     setLocationRelativeTo(null);
     new javax.swing.Timer(100, e -> refresh()).start();
     Runtime.getRuntime()
@@ -627,8 +627,8 @@ public final class AirDataController extends JFrame {
 
   void showTarget(double pitch, double roll) {
     float[] flow = PanelArt.attitudeFlowAngles((float) pitch, (float) Math.IEEEremainder(roll, 360));
-    commandTarget.setText("指示値　Roll " + degrees(roll) + "　Pitch " + degrees(pitch)
-        + "　α " + degrees(flow[0]) + "　β " + degrees(flow[1]));
+    commandTarget = "指示値　Roll " + degrees(roll) + "　Pitch " + degrees(pitch)
+        + "　α " + degrees(flow[0]) + "　β " + degrees(flow[1]);
   }
 
   private static String degrees(double angle) {
@@ -734,14 +734,15 @@ public final class AirDataController extends JFrame {
     pose.setText(
         String.format(
             Locale.ROOT,
-            "  %sGRBL %s    IMU Pitch %.2f° / Roll %.2f°    受信 %,d行 / 不正 %,d行    記録 %,d行",
+            "%sGRBL %s    IMU Pitch %s / Roll %s    受信 %,d行 / 不正 %,d行    記録 %,d行    |    %s",
             demo ? "【模擬接続】 " : "",
             connected ? drive.state : "未接続",
-            v.current[7],
-            v.current[8],
+            degrees(v.current[7]),
+            degrees(v.current[8]),
             data.received,
             data.invalid,
-            data.written));
+            data.written,
+            commandTarget));
     progress.setString(
         progress.getValue()
             + " / "
