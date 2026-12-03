@@ -72,6 +72,16 @@ public final class AirDataController extends JFrame {
     return b;
   }
 
+  private static JPanel controlRow(JPanel ports, JPanel actions) {
+    JPanel row = new JPanel(new BorderLayout());
+    row.setBackground(Color.WHITE);
+    ports.setOpaque(false);
+    actions.setOpaque(false);
+    row.add(ports, BorderLayout.WEST);
+    row.add(actions, BorderLayout.EAST);
+    return row;
+  }
+
   public AirDataController(boolean demo) throws IOException {
     super("AirDataController" + (demo ? " — 模擬接続" : ""));
     this.demo = demo;
@@ -103,8 +113,9 @@ public final class AirDataController extends JFrame {
             shutdown();
           }
         });
-    JPanel top = new JPanel(new GridLayout(4, 1));
-    JPanel connection = new JPanel(new FlowLayout(FlowLayout.LEFT));
+    JPanel top = new JPanel(new BorderLayout());
+    JPanel driveConnection = new JPanel(new FlowLayout(FlowLayout.LEFT));
+    JPanel sensorConnection = new JPanel(new FlowLayout(FlowLayout.LEFT));
     drivePort = new JComboBox<>(Device.ports(true, demo));
     sensorPort = new JComboBox<>(Device.ports(false, demo));
     driveOpen = button("開く", () -> connection(true));
@@ -132,27 +143,23 @@ public final class AirDataController extends JFrame {
                       needsReset = false;
                     }));
     reset = button("リセット", this::resetDrive);
-    connection.add(new JLabel("GRBL"));
-    connection.add(drivePort);
-    connection.add(driveOpen);
-    connection.add(new JLabel("RP2040 / IMU"));
-    connection.add(sensorPort);
-    connection.add(sensorOpen);
-    connection.add(refresh);
-    JPanel safety = new JPanel(new FlowLayout(FlowLayout.LEFT));
-    JPanel measurement = new JPanel(new FlowLayout(FlowLayout.LEFT));
+    driveConnection.add(new JLabel("GRBL"));
+    driveConnection.add(drivePort);
+    driveConnection.add(driveOpen);
+    sensorConnection.add(new JLabel("RP2040 / IMU"));
+    sensorConnection.add(sensorPort);
+    sensorConnection.add(sensorOpen);
+    sensorConnection.add(refresh);
+    JPanel safety = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+    JPanel measurement = new JPanel(new FlowLayout(FlowLayout.RIGHT));
     safety.add(unlock);
     safety.add(reset);
-    JPanel connectionRow = new JPanel(new BorderLayout());
-    connectionRow.add(connection, BorderLayout.CENTER);
-    connection.setBackground(Color.WHITE);
-    safety.setBackground(Color.WHITE);
-    connectionRow.setBackground(Color.WHITE);
-    top.add(connectionRow);
-    measurement.setBackground(Color.WHITE);
-    top.add(safety);
-    top.add(measurement);
-    top.add(pose);
+
+    JPanel controls = new JPanel(new GridLayout(2, 1));
+    controls.add(controlRow(driveConnection, safety));
+    controls.add(controlRow(sensorConnection, measurement));
+    top.add(controls, BorderLayout.CENTER);
+    top.add(pose, BorderLayout.SOUTH);
     add(top, BorderLayout.NORTH);
     JPanel operation = new JPanel(new BorderLayout(12, 12));
     operation.setBorder(BorderFactory.createEmptyBorder(14, 18, 14, 18));
