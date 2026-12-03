@@ -7,6 +7,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.prefs.Preferences;
 import javax.swing.*;
+import javax.swing.plaf.metal.MetalTabbedPaneUI;
 
 /** 画面スレッドと直列の運転ワーカーを分離した4軸較正コントローラー。 */
 public final class AirDataController extends JFrame {
@@ -309,6 +310,17 @@ public final class AirDataController extends JFrame {
           }
         });
     tabs.addTab("計測モニター", monitor);
+    tabs.setUI(new MetalTabbedPaneUI() {
+      @Override
+      protected int calculateTabWidth(int placement, int index, FontMetrics metrics) {
+        Insets pane = tabs.getInsets();
+        Insets strip = getTabAreaInsets(placement);
+        int width = tabs.getWidth() - pane.left - pane.right - strip.left - strip.right;
+        if (width <= 0) return super.calculateTabWidth(placement, index, metrics);
+        int count = tabs.getTabCount();
+        return width * (index + 1) / count - width * index / count;
+      }
+    });
     add(tabs, BorderLayout.CENTER);
     JPanel footer = new JPanel(new BorderLayout());
     footer.setBorder(BorderFactory.createEmptyBorder(6, 0, 0, 0));
