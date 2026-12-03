@@ -99,6 +99,14 @@ AirData Calibrationで保存した係数は、同じPCのユーザーフォル�
 
    ![AirData Calibrationの登録ログ読込後](../AirDataCalibration/log-loaded.png)
 
+## Gコード生成GUI
+
+装置設定CSVを読み込み、AoA・AoSの最小値・最大値・点数と、各較正点の保持時間を設定する。Feedrate、Lx、Lyなどの装置設定は参照表示される。
+
+![装置設定CSVを読み込んだGコード生成GUI](../gcode_generator/docs/media/device-settings.png)
+
+[生成アプリの使い方と装置設定CSVの記入例](../gcode_generator/README.md#装置設定csv)
+
 ## G-Code読込時の計画情報
 
 「G-Codeを開く」の選択画面で、生成ファイル内の装置形態名、AoA・AoSの角度範囲と点数、各較正点の保持時間を確認できる。旧形式のG-Codeも読み込める。
