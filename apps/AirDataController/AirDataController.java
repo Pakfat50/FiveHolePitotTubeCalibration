@@ -1,8 +1,7 @@
 import java.awt.*;
 import java.awt.event.*;
 import java.io.*;
-import java.net.URLDecoder;
-import java.nio.charset.StandardCharsets;
+import java.math.BigDecimal;
 import java.nio.channels.*;
 import java.nio.file.*;
 import java.time.LocalDate;
@@ -48,6 +47,10 @@ public final class AirDataController extends JFrame {
   final JTextField planName = new JTextField("未読込", 1);
   final JTextArea planText = new JTextArea();
   final JProgressBar progress = new JProgressBar();
+  private final JLabel[] planSummary = {
+    new JLabel("AoA範囲 —"), new JLabel("AoS範囲 —"), new JLabel("AoA点数 —"),
+    new JLabel("AoS点数 —"), new JLabel("各点保持 —")
+  };
   final JTabbedPane tabs = new JTabbedPane();
   final PanelArt raw = new PanelArt(false), calibrated = new PanelArt(true);
   PanelArt active = raw;
@@ -222,7 +225,23 @@ public final class AirDataController extends JFrame {
     Dimension progressSize = progress.getPreferredSize();
     progress.setPreferredSize(
         new Dimension(progressSize.width, Math.round(progressSize.height * 0.8f)));
-    toolbar.add(progress, BorderLayout.CENTER);
+    JPanel progressRow = new JPanel(new BorderLayout(8, 0));
+    JPanel summary = new JPanel(new BorderLayout());
+    JPanel ranges = new JPanel(new GridLayout(1, 2));
+    JPanel countsAndHold = new JPanel(new GridLayout(1, 3));
+    int summaryHeight = progress.getPreferredSize().height;
+    summary.setPreferredSize(new Dimension(620, summaryHeight));
+    ranges.setPreferredSize(new Dimension(320, summaryHeight));
+    for (int i = 0; i < planSummary.length; i++) {
+      JLabel field = planSummary[i];
+      field.setBorder(BorderFactory.createEmptyBorder(0, 6, 0, 0));
+      (i < 2 ? ranges : countsAndHold).add(field);
+    }
+    summary.add(ranges, BorderLayout.WEST);
+    summary.add(countsAndHold, BorderLayout.CENTER);
+    progressRow.add(summary, BorderLayout.WEST);
+    progressRow.add(progress, BorderLayout.CENTER);
+    toolbar.add(progressRow, BorderLayout.CENTER);
     top.add(toolbar, BorderLayout.CENTER);
     top.add(Box.createVerticalStrut(pose.getPreferredSize().height), BorderLayout.SOUTH);
     add(top, BorderLayout.NORTH);
@@ -572,24 +591,8 @@ public final class AirDataController extends JFrame {
         return;
       }
       try (var lines = Files.lines(file.toPath())) {
-        String[] info = lines.filter(line -> line.startsWith("; AIRDATA_PLAN_V1 ")
-                || line.startsWith("; AIRDATA_PLAN_V2 "))
-            .findFirst().map(line -> line.trim().split("\\s+"))
-            .orElseGet(() -> new String[0]);
-        if (info.length < 2) {
-          details.setText("このファイルには計画情報がありません。");
-        } else {
-          boolean versionTwo = info[1].equals("AIRDATA_PLAN_V2");
-          if (info.length != (versionTwo ? 10 : 9)) {
-            details.setText("計画情報を読み取れません。");
-          } else {
-            String name = versionTwo ? URLDecoder.decode(info[2], StandardCharsets.UTF_8) : info[2];
-            details.setText("装置形態: " + name
-                + "\nAoA: " + info[3] + " ～ " + info[4] + "° / " + info[5] + "点"
-                + "\nAoS: " + info[6] + " ～ " + info[7] + "° / " + info[8] + "点"
-                + (versionTwo ? "\n保持時間: " + info[9] + " s" : ""));
-          }
-        }
+        PlanInfo info = PlanInfo.read(lines);
+        details.setText(info == null ? "このファイルには計画情報がありません。" : info.preview());
       } catch (IOException | UncheckedIOException | IllegalArgumentException ex) {
         details.setText("計画情報を読み取れません。");
       }
@@ -597,6 +600,30 @@ public final class AirDataController extends JFrame {
     });
     if (chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION)
       readPlan(chooser.getSelectedFile().toPath());
+  }
+
+  private void updatePlanSummary(String source, ScanPlan loaded) {
+    PlanInfo info;
+    try {
+      info = PlanInfo.read(source.lines());
+    } catch (IllegalArgumentException ex) {
+      info = null;
+    }
+    var holds = loaded.points.stream().map(point -> point.hold).distinct().limit(2).toList();
+    String hold = holds.size() == 1
+        ? BigDecimal.valueOf(holds.get(0)).stripTrailingZeros().toPlainString() + " s"
+        : "点ごとに異なる";
+    String[] values = {
+      "AoA範囲 " + (info == null ? "—" : info.aoaRange()),
+      "AoS範囲 " + (info == null ? "—" : info.aosRange()),
+      "AoA点数 " + (info == null ? "—" : info.aoaPoints()),
+      "AoS点数 " + (info == null ? "—" : info.aosPoints()),
+      "各点保持 " + hold
+    };
+    for (int i = 0; i < planSummary.length; i++) {
+      planSummary[i].setText(values[i]);
+      planSummary[i].setToolTipText(values[i]);
+    }
   }
 
   void readPlan(Path path) {
@@ -611,6 +638,7 @@ public final class AirDataController extends JFrame {
       planName.setCaretPosition(0);
       planName.setToolTipText(path.toAbsolutePath().toString());
       planText.setText(path + "\n\n" + source);
+      updatePlanSummary(source, p);
       progress.setMaximum(p.points.size());
       progress.setValue(0);
       showTarget(Double.NaN, Double.NaN);

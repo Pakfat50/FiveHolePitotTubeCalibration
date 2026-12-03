@@ -112,3 +112,8 @@ AirData Calibrationで保存した係数は、同じPCのユーザーフォル�
 「G-Codeを開く」の選択画面で、生成ファイル内の装置形態名、AoA・AoSの角度範囲と点数、各較正点の保持時間を確認できる。旧形式のG-Codeも読み込める。
 
 ![G-Code選択時の計画情報](figures/gcode-preview.png)
+
+
+G-Codeを読み込むと、進捗バーの左にAoA・AoSそれぞれの範囲と点数、各点の保持時間が表示される。表示欄の幅は固定で、進捗バーは値の文字数で伸縮しない。
+
+![進捗バーと較正計画の5項目](figures/progress-summary.png)
