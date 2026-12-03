@@ -33,11 +33,11 @@ public class Smoke {
     }
   }
 
-  static void registerLog() {
+  static void saveRegisteredLog() {
     javax.swing.Timer fill = new javax.swing.Timer(100, event -> {
       for (Window window : app.getOwnedWindows()) {
         if (!(window instanceof JDialog dialog)
-            || !dialog.isShowing() || !dialog.getTitle().equals("計測ログの登録")) continue;
+            || !dialog.isShowing() || !dialog.getTitle().equals("計測ログの保存")) continue;
         ((javax.swing.Timer) event.getSource()).stop();
         var fields = new java.util.ArrayList<JTextField>();
         find(dialog, JTextField.class, fields);
@@ -45,12 +45,12 @@ public class Smoke {
         fields.get(1).setText("25.50");
         var buttons = new java.util.ArrayList<JButton>();
         find(dialog, JButton.class, buttons);
-        buttons.stream().filter(b -> b.getText().equals("較正用に記録"))
+        buttons.stream().filter(b -> b.getText().equals("較正用に保存"))
             .findFirst().orElseThrow().doClick();
       }
     });
     fill.start();
-    app.record.doClick();
+    app.save.doClick();
     fill.stop();
   }
 
@@ -91,7 +91,7 @@ public class Smoke {
     if (app.plan == null) throw new AssertionError("計画読込");
     ui(() -> app.tabs.setSelectedIndex(1));
     waitFor(() -> app.record.isEnabled());
-    ui(Smoke::registerLog);
+    ui(() -> app.record.doClick());
     if (!app.data.recording) throw new AssertionError("計測開始");
     waitFor(() -> app.play.isEnabled());
     ui(() -> app.play.doClick());
@@ -110,11 +110,18 @@ public class Smoke {
       throw new AssertionError("保持ログ " + csv.substring(Math.max(0, csv.length() - 200)));
     Path catalog = CalibrationLog.create("PT_004", "25.50", java.time.LocalDate.now()).path(app.shared);
     waitFor(() -> app.save.isEnabled());
-    ui(() -> app.save.doClick());
+    ui(Smoke::saveRegisteredLog);
     waitFor(() -> !app.busy);
     if (!Files.isRegularFile(catalog) || !Files.readString(catalog).equals(csv))
       throw new AssertionError("較正ログの規則保存");
     if (app.data.pending != null) throw new AssertionError("保存後の未保存ログ");
+    java.util.Properties metadata = new java.util.Properties();
+    try (var reader = Files.newBufferedReader(Path.of(catalog + ".run.properties"))) {
+      metadata.load(reader);
+    }
+    if (!"PT_004".equals(metadata.getProperty("pitot.serial"))
+        || !"25.5".equals(metadata.getProperty("reference.pressure.pa")))
+      throw new AssertionError("保存時の較正ログ情報");
     app.data.start();
     app.data.stop();
     try {

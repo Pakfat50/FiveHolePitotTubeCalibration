@@ -2,6 +2,7 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.Arrays;
+import java.util.Properties;
 
 /** 受信行を復元し、全サンプルをCSVに記録する。表示履歴だけをリングに保持する。 */
 public class Telemetry {
@@ -227,14 +228,18 @@ public class Telemetry {
 
   /** 一時コピーが完成してから置換し、キャンセル・保存失敗時は元ログを保持する。 */
   public void save(Path target) throws IOException {
-    save(target, true);
+    save(target, true, new Properties());
   }
 
   public void saveNew(Path target) throws IOException {
-    save(target, false);
+    save(target, false, new Properties());
   }
 
-  private void save(Path target, boolean replace) throws IOException {
+  public void saveNew(Path target, Properties metadata) throws IOException {
+    save(target, false, metadata);
+  }
+
+  private void save(Path target, boolean replace, Properties metadata) throws IOException {
     Path source;
     synchronized (this) {
       if (recording || pending == null) throw new IOException("記録を停止してください。");
@@ -262,7 +267,23 @@ public class Telemetry {
         try {
           Path destination = Paths.get(target + ".run.properties");
           if (replace) Files.copy(context, destination, StandardCopyOption.REPLACE_EXISTING);
-          else Files.copy(context, destination);
+          else if (metadata.isEmpty()) Files.copy(context, destination);
+          else {
+            Properties values = new Properties();
+            try (Reader reader = Files.newBufferedReader(context)) {
+              values.load(reader);
+            }
+            values.putAll(metadata);
+            Path stagedContext = Files.createTempFile(target.getParent(), ".airdata-context-", ".part");
+            try {
+              try (Writer writer = Files.newBufferedWriter(stagedContext)) {
+                values.store(writer, "AirDataController run context");
+              }
+              Files.move(stagedContext, destination);
+            } finally {
+              Files.deleteIfExists(stagedContext);
+            }
+          }
         } catch (IOException ex) {
           if (!replace) {
             try {

@@ -3,6 +3,7 @@ import java.awt.event.*;
 import java.io.*;
 import java.nio.channels.*;
 import java.nio.file.*;
+import java.time.LocalDate;
 import java.util.*;
 import java.util.List;
 import java.util.concurrent.*;
@@ -52,7 +53,7 @@ public final class AirDataController extends JFrame {
   int from = -30, to = 0;
   ScanPlan plan;
   Path planPath;
-  private CalibrationLog calibrationLog;
+  private LocalDate recordingDate;
   double tolerance = .3, window = .3, enter = .2, leave = .4, zPlay, aPlay;
   boolean limitsReady;
   FileChannel lockChannel;
@@ -697,11 +698,6 @@ public final class AirDataController extends JFrame {
     values.setProperty("demo", Boolean.toString(demo));
     values.setProperty("grbl", drive.version);
     values.setProperty("timestamp", java.time.Instant.now().toString());
-    if (calibrationLog != null) {
-      values.setProperty("pitot.serial", calibrationLog.serial());
-      values.setProperty("reference.pressure.pa", calibrationLog.pressure());
-      values.setProperty("calibration.date", calibrationLog.date());
-    }
     try (Writer writer = Files.newBufferedWriter(Paths.get(data.pending + ".run.properties"))) {
       values.store(writer, "AirDataController run context");
     }
@@ -888,6 +884,17 @@ public final class AirDataController extends JFrame {
   }
 
   void startRecording() {
+    try {
+      LocalDate date = LocalDate.now();
+      data.start(false);
+      recordingDate = date;
+      status("記録開始");
+    } catch (IOException ex) {
+      report(ex);
+    }
+  }
+
+  void saveLog() {
     JTextField serial = new JTextField(prefs.get("logSerial", ""), 18);
     JTextField pressure = new JTextField(prefs.get("logPressure", ""), 18);
     JPanel fields = new JPanel(new GridLayout(2, 2, 8, 6));
@@ -895,53 +902,39 @@ public final class AirDataController extends JFrame {
     fields.add(serial);
     fields.add(new JLabel("基準動圧 [Pa]"));
     fields.add(pressure);
-    Object[] options = {"較正用に記録", "自由保存用に記録", "キャンセル"};
+    Object[] options = {"較正用に保存", "保存先を指定", "キャンセル"};
     while (true) {
-      int choice = JOptionPane.showOptionDialog(this, fields, "計測ログの登録",
+      int choice = JOptionPane.showOptionDialog(this, fields, "計測ログの保存",
           JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, options, options[0]);
-      if (choice != 0 && choice != 1) return;
+      if (choice == 1) {
+        saveLogToChosenPath();
+        return;
+      }
+      if (choice != 0) return;
       try {
-        CalibrationLog next = choice == 0
-            ? CalibrationLog.create(serial.getText(), pressure.getText(), java.time.LocalDate.now())
-            : null;
-        if (next != null && Files.exists(next.path(shared)))
+        CalibrationLog log = CalibrationLog.create(serial.getText(), pressure.getText(), recordingDate);
+        Path target = log.path(shared);
+        if (Files.exists(target))
           throw new IllegalArgumentException("同じシリアル・基準動圧・較正日のログが既にあります。");
-        data.start(false);
-        calibrationLog = next;
-        if (next != null) {
-          prefs.put("logSerial", next.serial());
-          prefs.put("logPressure", next.pressure());
-          status("記録開始　" + next.path(shared).getFileName());
-        } else {
-          status("記録開始");
-        }
+        Properties metadata = new Properties();
+        metadata.setProperty("pitot.serial", log.serial());
+        metadata.setProperty("reference.pressure.pa", log.pressure());
+        metadata.setProperty("calibration.date", log.date());
+        task(() -> {
+          Files.createDirectories(target.getParent());
+          data.saveNew(target, metadata);
+          prefs.put("logSerial", log.serial());
+          prefs.put("logPressure", log.pressure());
+          status("較正ログを保存しました　" + target);
+        });
         return;
       } catch (IllegalArgumentException ex) {
-        JOptionPane.showMessageDialog(this, ex.getMessage(), "計測ログの登録", JOptionPane.WARNING_MESSAGE);
-      } catch (IOException ex) {
-        report(ex);
-        return;
+        JOptionPane.showMessageDialog(this, ex.getMessage(), "計測ログの保存", JOptionPane.WARNING_MESSAGE);
       }
     }
   }
 
-  void saveLog() {
-    if (calibrationLog != null) {
-      Path target = calibrationLog.path(shared);
-      if (!Files.exists(target)) {
-        task(() -> {
-          Files.createDirectories(target.getParent());
-          data.saveNew(target);
-          calibrationLog = null;
-          status("較正ログを保存しました　" + target);
-        });
-        return;
-      }
-      if (JOptionPane.showConfirmDialog(this,
-          "同じシリアル・基準動圧・較正日のログが既にあります。別の場所に保存しますか？",
-          "較正ログの重複", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE)
-          != JOptionPane.YES_OPTION) return;
-    }
+  private void saveLogToChosenPath() {
     JFileChooser f = new JFileChooser();
     f.setSelectedFile(
         new File(
@@ -960,7 +953,6 @@ public final class AirDataController extends JFrame {
     task(
         () -> {
           data.save(target);
-          calibrationLog = null;
           status("保存しました　" + target);
         });
   }
