@@ -101,7 +101,7 @@ AirData Calibrationで保存した係数は、同じPCのユーザーフォル�
 
 ## Gコード生成GUI
 
-装置設定CSVを読み込み、AoA・AoSの最小値・最大値・点数と、各較正点の保持時間を設定する。Feedrate、Lx、Lyなどの装置設定は参照表示される。
+装置設定CSVを読み込み、AoA・AoSの最小値・最大値・点数と、各較正点の保持時間を設定する。Feedrate、Lx、Lyなどの装置設定はテキストで参照表示される。
 
 ![装置設定CSVを読み込んだGコード生成GUI](../gcode_generator/docs/media/device-settings.png)
 

@@ -33,7 +33,7 @@ python main.py
 
 ### 装置設定CSV
 
-[記入例](device-settings.example.csv)をコピーし、装置に合わせて値を設定します。列は `key,value` です。装置形態名（CSVの拡張子を除いたファイル名）、Lx・Ly、Feed rate、X/Y/Z/Aの軸可動範囲、蛇行走査、Gコードコメントの設定は、読み込み後に参照表示されます。CSV未読込の状態では生成・送信・シミュレーションは有効になりません。
+[記入例](device-settings.example.csv)をコピーし、装置に合わせて値を設定します。列は `key,value` です。装置形態名（CSVの拡張子を除いたファイル名）、Lx・Ly、Feed rate、X/Y/Z/Aの軸可動範囲、蛇行走査、Gコードコメントの設定は、読み込み後にテキストで参照表示されます。CSV未読込の状態では生成・送信・シミュレーションは有効になりません。
 
 初期化コードを使う場合は `initialization_file,init.nc` のような行をCSVに追加します。相対パスの基準はCSVのフォルダです。旧版の設定CSVも読み込めます。AoA・AoS・保持時間のCSV項目は画面入力を優先し、装置形態名のCSV項目はCSVファイル名を優先します。
 

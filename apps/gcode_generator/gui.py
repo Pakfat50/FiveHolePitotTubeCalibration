@@ -172,26 +172,27 @@ class MainWindow:
     def _add_range_row(self, parent, row: int, label: str, minimum_key: str, maximum_key: str) -> None:
         """最小値・最大値を横並びにした入力行を追加する。"""
         ttk.Label(parent, text=label, width=20).grid(row=row, column=0, sticky="w", pady=2)
-        self._add_entry(parent, row, 1, minimum_key)
+        self._add_field(parent, row, 1, minimum_key)
         ttk.Label(parent, text="～").grid(row=row, column=2, padx=4)
-        self._add_entry(parent, row, 3, maximum_key)
+        self._add_field(parent, row, 3, maximum_key)
 
     def _add_value_row(self, parent, row: int, label: str, key: str) -> None:
         """単一値の入力行を追加する。"""
         ttk.Label(parent, text=label, width=20).grid(row=row, column=0, sticky="w", pady=2)
-        self._add_entry(parent, row, 1, key, columnspan=3)
+        self._add_field(parent, row, 1, key, columnspan=3)
 
-    def _add_entry(self, parent, row: int, column: int, key: str, columnspan: int = 1) -> None:
-        """入力変更をリアルタイム検証へ接続したEntryを追加する。"""
+    def _add_field(self, parent, row: int, column: int, key: str, columnspan: int = 1) -> None:
+        """走査条件は入力欄に、装置設定CSVの値はラベルに表示する。"""
         editable = key in SettingsRepository.SCAN_KEYS
-        variable = tk.StringVar(value=self.DEFAULT_VALUES[key] if editable else "")
-        entry = ttk.Entry(parent, textvariable=variable, width=11,
-                          state="normal" if editable else "readonly")
-        entry.grid(row=row, column=column, columnspan=columnspan, sticky="ew", pady=2)
+        variable = tk.StringVar(value=self.DEFAULT_VALUES[key] if editable else "—")
         if editable:
+            field = ttk.Entry(parent, textvariable=variable, width=11)
             variable.trace_add("write", lambda *_args: self._on_gui_input_changed())
+            self._entry_widgets[key] = field
+        else:
+            field = ttk.Label(parent, textvariable=variable, width=11)
+        field.grid(row=row, column=column, columnspan=columnspan, sticky="ew", pady=2)
         self._widget_vars[key] = variable
-        self._entry_widgets[key] = entry
 
     def required_labels(self) -> tuple[str, ...]:
         """GUIで必須となる操作ラベルを返す。"""
