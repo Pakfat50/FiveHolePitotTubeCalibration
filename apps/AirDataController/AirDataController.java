@@ -49,6 +49,7 @@ public final class AirDataController extends JFrame {
   final JTextField[] feeds = new JTextField[4];
   final JTextField planName = new JTextField("未読込", 1);
   final JTextArea planText = new JTextArea();
+  final PlanPreview planPreview = new PlanPreview(planText);
   final JProgressBar progress = new JProgressBar();
   private final JLabel[] planSummary = {
     new JLabel("AoA範囲 —"), new JLabel("AoS範囲 —"), new JLabel("AoA点数 —"),
@@ -305,14 +306,8 @@ public final class AirDataController extends JFrame {
     stop = button("■ 停止", this::stopRun);
     planButtons.add(load, BorderLayout.WEST);
     planButtons.add(latest, BorderLayout.EAST);
-    planText.setEditable(false);
-    planText.setFont(new Font(Font.MONOSPACED, 0, 15));
-    planText.setBackground(PanelArt.BG);
-    planText.setForeground(PanelArt.INK);
-    planText.setMargin(new Insets(10, 12, 10, 12));
-    JScrollPane preview = new JScrollPane(planText);
-    preview.setBorder(BorderFactory.createLineBorder(PanelArt.GRID));
-    scan.add(preview, BorderLayout.CENTER);
+    progress.addChangeListener(event -> planPreview.setCompletedPoints(progress.getValue()));
+    scan.add(planPreview, BorderLayout.CENTER);
     operation.add(MonitorTheme.section("自動較正", scan), BorderLayout.CENTER);
     tabs.addTab("装置操作", operation);
     monitor =
@@ -691,6 +686,8 @@ public final class AirDataController extends JFrame {
       planName.setCaretPosition(0);
       planName.setToolTipText(path.toAbsolutePath().toString());
       planText.setText(path + "\n\n" + source);
+      planText.setCaretPosition(0);
+      planPreview.setPlan(p);
       updatePlanSummary(source, p);
       progress.setMaximum(p.points.size());
       progress.setValue(0);

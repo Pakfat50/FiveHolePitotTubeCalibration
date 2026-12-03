@@ -6,7 +6,21 @@ public class CoreTest {
     if (!value) throw new AssertionError(reason);
   }
 
+  private static void checkPlanTimeline() {
+    ScanPlan plan = new ScanPlan();
+    var first = new double[] {0, 0, 0, 7};
+    var second = new double[] {3, 4, 0, 7};
+    plan.points.add(new ScanPlan.Point(first, 60, 2));
+    plan.points.add(new ScanPlan.Point(second, 60, 1));
+    var timeline = PlanPreview.samples(plan);
+    require(timeline.get(0).time() == 0 && timeline.get(0).axes() == first, "第1点到達から表示");
+    require(timeline.get(2).time() == 2 && timeline.get(2).point() == 1, "第1点の保持完了");
+    require(timeline.get(3).time() == 7 && timeline.get(3).axes() == second, "送りから移動時間を算出");
+    require(timeline.get(4).time() == 8 && timeline.get(4).point() == 2, "第2点の保持完了");
+  }
+
   public static void main(String[] args) throws Exception {
+    checkPlanTimeline();
     ScanPlan.Axis axis = new ScanPlan.Axis(.5);
     require(axis.move(10) == 10, "初回");
     axis.direction = 1;
@@ -38,6 +52,6 @@ public class CoreTest {
     } catch (java.io.IOException expected) {
     }
     Files.delete(path);
-    System.out.println("PASS 反転補償、連続10回、ヒステリシス、欠測保持解除、計画拒否");
+    System.out.println("PASS 反転補償、連続10回、ヒステリシス、欠測保持解除、計画拒否、指令軌跡");
   }
 }
