@@ -30,10 +30,10 @@ GRBLのみで手動調整、RP2040のみで単独計測ができる。生・較�
 
 2026-12-01にLinux上のJDK 21でビルドし、実ウィンドウを起動して模擬GRBL・RP2040を通した操作を確認した。[検証結果](verification.md)に実施項目と実機での残確認を記載する。
 
-以下は共通操作バーへの変更前の画面。
+共通操作バーは2行構成。上段は実行／再開・一時停止・停止・アンロック・リセット、下段は計測開始・計測停止・ログ保存。以下は模擬接続で実際に起動した画面。
 
-![模擬接続での走査画面](figures/actual_scan.png)
+![模擬接続での装置操作画面・一時停止中](figures/actual_scan.png)
 
-![生データ画面](figures/actual_monitor_raw.png)
+![生データ画面・一時停止中](figures/actual_monitor_raw.png)
 
 ![較正データ画面・係数未選択](figures/actual_monitor_calibrated.png)

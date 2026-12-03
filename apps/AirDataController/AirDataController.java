@@ -103,7 +103,7 @@ public final class AirDataController extends JFrame {
             shutdown();
           }
         });
-    JPanel top = new JPanel(new GridLayout(3, 1));
+    JPanel top = new JPanel(new GridLayout(4, 1));
     JPanel connection = new JPanel(new FlowLayout(FlowLayout.LEFT));
     drivePort = new JComboBox<>(Device.ports(true, demo));
     sensorPort = new JComboBox<>(Device.ports(false, demo));
@@ -139,7 +139,8 @@ public final class AirDataController extends JFrame {
     connection.add(sensorPort);
     connection.add(sensorOpen);
     connection.add(refresh);
-    JPanel safety = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+    JPanel safety = new JPanel(new FlowLayout(FlowLayout.LEFT));
+    JPanel measurement = new JPanel(new FlowLayout(FlowLayout.LEFT));
     safety.add(unlock);
     safety.add(reset);
     JPanel connectionRow = new JPanel(new BorderLayout());
@@ -148,7 +149,9 @@ public final class AirDataController extends JFrame {
     safety.setBackground(Color.WHITE);
     connectionRow.setBackground(Color.WHITE);
     top.add(connectionRow);
+    measurement.setBackground(Color.WHITE);
     top.add(safety);
+    top.add(measurement);
     top.add(pose);
     add(top, BorderLayout.NORTH);
     JPanel operation = new JPanel(new BorderLayout(12, 12));
@@ -269,10 +272,10 @@ public final class AirDataController extends JFrame {
               }
             });
     endRecord = button("計測停止", data::stop);
-    save = button("ログを保存", this::saveLog);
-    safety.add(record, 3);
-    safety.add(endRecord, 4);
-    safety.add(save, 5);
+    save = button("ログ保存", this::saveLog);
+    measurement.add(record);
+    measurement.add(endRecord);
+    measurement.add(save);
     footer.setBackground(Color.WHITE);
     logging.setOpaque(false);
     logging.setLayout(new BorderLayout(16, 0));
