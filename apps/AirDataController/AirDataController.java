@@ -219,19 +219,19 @@ public final class AirDataController extends JFrame {
     ribbon.add(ribbonButton("AirData Calibration",
         () -> launchApplication("AirDataCalibration", "app.py", "AirData Calibration")));
     top.add(ribbon, BorderLayout.NORTH);
-    JPanel toolbar = new JPanel(new BorderLayout());
-    toolbar.add(controls, BorderLayout.NORTH);
     progress.setStringPainted(true);
     Dimension progressSize = progress.getPreferredSize();
     progress.setPreferredSize(
         new Dimension(progressSize.width, Math.round(progressSize.height * 0.8f)));
-    JPanel progressRow = new JPanel(new BorderLayout(8, 0));
     JPanel summary = new JPanel(new BorderLayout());
     JPanel ranges = new JPanel(new GridLayout(1, 2));
     JPanel countsAndHold = new JPanel(new GridLayout(1, 3));
     int summaryHeight = progress.getPreferredSize().height;
-    summary.setPreferredSize(new Dimension(620, summaryHeight));
-    ranges.setPreferredSize(new Dimension(320, summaryHeight));
+    summary.setPreferredSize(new Dimension(0, summaryHeight));
+    ranges.setPreferredSize(new Dimension(268, summaryHeight));
+    summary.setOpaque(false);
+    ranges.setOpaque(false);
+    countsAndHold.setOpaque(false);
     for (int i = 0; i < planSummary.length; i++) {
       JLabel field = planSummary[i];
       field.setBorder(BorderFactory.createEmptyBorder(0, 6, 0, 0));
@@ -239,10 +239,19 @@ public final class AirDataController extends JFrame {
     }
     summary.add(ranges, BorderLayout.WEST);
     summary.add(countsAndHold, BorderLayout.CENTER);
-    progressRow.add(summary, BorderLayout.WEST);
-    progressRow.add(progress, BorderLayout.CENTER);
-    toolbar.add(progressRow, BorderLayout.CENTER);
-    top.add(toolbar, BorderLayout.CENTER);
+    position.gridy = 1;
+    position.gridx = 0;
+    position.weightx = 0;
+    position.insets.top = 5;
+    position.insets.right = groupGap - portPadding;
+    controls.add(summary, position);
+
+    // 上段と列を共有し、計測開始の左端からリセットの右端までを使う。
+    position.gridx = 1;
+    position.gridwidth = 2;
+    position.insets.right = 0;
+    controls.add(progress, position);
+    top.add(controls, BorderLayout.CENTER);
     top.add(Box.createVerticalStrut(pose.getPreferredSize().height), BorderLayout.SOUTH);
     add(top, BorderLayout.NORTH);
     JPanel operation = new JPanel(new BorderLayout(12, 12));
