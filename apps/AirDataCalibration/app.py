@@ -1,4 +1,5 @@
 from pathlib import Path
+import sys
 import tkinter as tk
 from tkinter import ttk, filedialog, simpledialog, messagebox
 import numpy as np
@@ -8,9 +9,13 @@ from calibration import calibration_digest, read_coefficients, read_surface_poin
 from c_export import export_c
 from charts import SURFACES, time_history, surface_mesh, draw_surface, comparison_history
 
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+from app_launcher import add_launcher
+
 root=tk.Tk()
 root.title('5孔ピトー管 較正')
-root.geometry(f"{min(1000,root.winfo_screenwidth()-45)}x{min(760,root.winfo_screenheight()-95)}")
+root.geometry(f"{min(1000,root.winfo_screenwidth()-45)}x{min(800,root.winfo_screenheight()-95)}")
+add_launcher(root, "AirData Calibration")
 identity_bar=ttk.Frame(root,padding=(10,5))
 identity_bar.pack(fill='x')
 ttk.Label(identity_bar,text='使用中の較正データ：').pack(side='left')

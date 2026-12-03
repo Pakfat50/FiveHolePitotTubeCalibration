@@ -72,3 +72,8 @@ Cコード生成（RP2040等、C99 / float）
   引数の順番はAoA差圧、AoS差圧、Total差圧（すべてPa）です。迎角・横滑り角は度です。
   Totalが0以下、入力・出力が非有限、ポインタがNULLの場合はfalseを返し、出力先を変更しません。
   同じプログラムで複数の係数ヘッダーをincludeし、第1引数で使用する較正を選べます。
+
+関連アプリの起動
+  画面最上段のボタンからAirDataControllerとG-Code Generatorを起動できます。
+  関連アプリは、このアプリと同じPython環境で起動します。
+  画面例は app-launcher.png を参照してください。

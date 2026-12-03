@@ -139,3 +139,9 @@ mkdocs serve
 ## ライセンス
 
 [MIT License](LICENSE)
+
+## 関連アプリの起動
+
+画面最上段のボタンからAirDataControllerとAirData Calibrationを起動できる。「AirDataControllerへ送る」は、生成したG-Codeを共有してControllerで開く操作。
+
+![関連アプリの起動ボタン](docs/app-launcher.png)

@@ -170,7 +170,6 @@ class MainWindow:
         self.simulation_button.pack(side="left", padx=(0, 8))
         self.gcode_button = ttk.Button(actions, text="Gコード生成", command=self._choose_generate_gcode)
         self.gcode_button.pack(side="left")
-        ttk.Button(actions, text="AirDataControllerを開く", command=self._open_monitor).pack(side="left")
         self.send_button = ttk.Button(actions, text="AirDataControllerへ送る", command=self._send_plan)
         self.send_button.pack(side="left")
 

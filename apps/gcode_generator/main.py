@@ -1,5 +1,8 @@
 """5孔ピトー管較正GUIアプリケーションのエントリポイント。"""
 
+from pathlib import Path
+import sys
+
 import handoff
 import tkinter as tk
 from tkinter import font as tkfont, ttk
@@ -12,6 +15,10 @@ from map_view import CalibrationMapView
 from repositories import GCodeRepository, InitializationGCodeRepository, SettingsRepository
 from simulation import SimulationController, SimulationView
 from validation import InputValidator
+
+
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+from app_launcher import add_launcher
 
 
 def configure_ui_theme(root: tk.Tk) -> None:
@@ -55,7 +62,7 @@ def tune_vertical_layout(application: MainWindow) -> None:
 
     2行構成の装置寸法・移動条件は上下paddingを大きくし、入力欄と枠線の
     距離を確保する。他の設定グループも入力行間隔を維持しつつ、全体を
-    1360x960内へ収める。
+    1360x1000内へ収める。
 
     対応要求:
         REQ-GUI-001, REQ-GUI-004
@@ -92,6 +99,7 @@ def build_application(root: tk.Tk) -> MainWindow:
         REQ-SIM-001, REQ-GCODE-001
     """
     configure_ui_theme(root)
+    add_launcher(root, "G-Code Generator")
     controller = CalibrationController(InputValidator(), CalibrationService())
     simulation_controller = SimulationController(SimulationView())
     application = MainWindow(
@@ -105,8 +113,8 @@ def build_application(root: tk.Tk) -> MainWindow:
         simulation_controller=simulation_controller,
         build_ui=True,
     )
-    root.geometry("1360x960")
-    root.minsize(1180, 860)
+    root.geometry("1360x1000")
+    root.minsize(1180, 900)
     tune_vertical_layout(application)
     application.simulation_button.configure(style="Simulation.TButton")
     application.gcode_button.configure(style="Generate.TButton")
