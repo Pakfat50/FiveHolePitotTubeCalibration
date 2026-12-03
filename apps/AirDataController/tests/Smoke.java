@@ -26,6 +26,34 @@ public class Smoke {
     ImageIO.write(new Robot().createScreenCapture(bounds[0]), "png", Path.of(name).toFile());
   }
 
+  static <T extends Component> void find(Container parent, Class<T> type, java.util.List<T> found) {
+    for (Component child : parent.getComponents()) {
+      if (type.isInstance(child)) found.add(type.cast(child));
+      if (child instanceof Container nested) find(nested, type, found);
+    }
+  }
+
+  static void registerLog() {
+    javax.swing.Timer fill = new javax.swing.Timer(100, event -> {
+      for (Window window : app.getOwnedWindows()) {
+        if (!(window instanceof JDialog dialog)
+            || !dialog.isShowing() || !dialog.getTitle().equals("計測ログの登録")) continue;
+        ((javax.swing.Timer) event.getSource()).stop();
+        var fields = new java.util.ArrayList<JTextField>();
+        find(dialog, JTextField.class, fields);
+        fields.get(0).setText("PT_004");
+        fields.get(1).setText("25.50");
+        var buttons = new java.util.ArrayList<JButton>();
+        find(dialog, JButton.class, buttons);
+        buttons.stream().filter(b -> b.getText().equals("較正用に記録"))
+            .findFirst().orElseThrow().doClick();
+      }
+    });
+    fill.start();
+    app.record.doClick();
+    fill.stop();
+  }
+
   public static void main(String[] args) throws Exception {
     ui(
         () -> {
@@ -63,7 +91,7 @@ public class Smoke {
     if (app.plan == null) throw new AssertionError("計画読込");
     ui(() -> app.tabs.setSelectedIndex(1));
     waitFor(() -> app.record.isEnabled());
-    ui(() -> app.record.doClick());
+    ui(Smoke::registerLog);
     if (!app.data.recording) throw new AssertionError("計測開始");
     waitFor(() -> app.play.isEnabled());
     ui(() -> app.play.doClick());
@@ -80,7 +108,22 @@ public class Smoke {
     String csv = Files.readString(app.data.pending);
     if (!csv.contains(",1,1,1.0,2.0,"))
       throw new AssertionError("保持ログ " + csv.substring(Math.max(0, csv.length() - 200)));
-    app.data.save(Path.of(args[0], "smoke.csv"));
+    Path catalog = CalibrationLog.create("PT_004", "25.50", java.time.LocalDate.now()).path(app.shared);
+    waitFor(() -> app.save.isEnabled());
+    ui(() -> app.save.doClick());
+    waitFor(() -> !app.busy);
+    if (!Files.isRegularFile(catalog) || !Files.readString(catalog).equals(csv))
+      throw new AssertionError("較正ログの規則保存");
+    if (app.data.pending != null) throw new AssertionError("保存後の未保存ログ");
+    app.data.start();
+    app.data.stop();
+    try {
+      app.data.saveNew(catalog);
+      throw new AssertionError("重複ログの上書き");
+    } catch (FileAlreadyExistsException expected) {
+      if (!Files.readString(catalog).equals(csv)) throw new AssertionError("既存ログの内容");
+    }
+    app.data.save(Path.of(args[0], "no-overwrite-error.csv"));
     ui(() -> app.startRun(false));
     waitFor(() -> !app.busy);
     if (app.progress.getValue() != 2 || app.data.pending != null)

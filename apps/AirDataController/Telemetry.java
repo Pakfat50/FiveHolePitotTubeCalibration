@@ -227,6 +227,14 @@ public class Telemetry {
 
   /** 一時コピーが完成してから置換し、キャンセル・保存失敗時は元ログを保持する。 */
   public void save(Path target) throws IOException {
+    save(target, true);
+  }
+
+  public void saveNew(Path target) throws IOException {
+    save(target, false);
+  }
+
+  private void save(Path target, boolean replace) throws IOException {
     Path source;
     synchronized (this) {
       if (recording || pending == null) throw new IOException("記録を停止してください。");
@@ -239,16 +247,32 @@ public class Telemetry {
     Path stage = Files.createTempFile(target.getParent(), ".airdata-", ".part");
     try {
       Files.copy(source, stage, StandardCopyOption.REPLACE_EXISTING);
-      try {
-        Files.move(
-            stage, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-      } catch (AtomicMoveNotSupportedException ex) {
-        Files.move(stage, target, StandardCopyOption.REPLACE_EXISTING);
+      if (replace) {
+        try {
+          Files.move(
+              stage, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException ex) {
+          Files.move(stage, target, StandardCopyOption.REPLACE_EXISTING);
+        }
+      } else {
+        Files.move(stage, target);
       }
       Path context = Paths.get(source + ".run.properties");
       if (Files.exists(context)) {
-        Files.copy(
-            context, Paths.get(target + ".run.properties"), StandardCopyOption.REPLACE_EXISTING);
+        try {
+          Path destination = Paths.get(target + ".run.properties");
+          if (replace) Files.copy(context, destination, StandardCopyOption.REPLACE_EXISTING);
+          else Files.copy(context, destination);
+        } catch (IOException ex) {
+          if (!replace) {
+            try {
+              Files.delete(target);
+            } catch (IOException cleanup) {
+              ex.addSuppressed(cleanup);
+            }
+          }
+          throw ex;
+        }
         Files.delete(context);
       }
       Files.delete(source);

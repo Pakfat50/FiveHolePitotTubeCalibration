@@ -51,6 +51,7 @@ public final class AirDataController extends JFrame {
   int from = -30, to = 0;
   ScanPlan plan;
   Path planPath;
+  private CalibrationLog calibrationLog;
   double tolerance = .3, window = .3, enter = .2, leave = .4, zPlay, aPlay;
   boolean limitsReady;
   FileChannel lockChannel;
@@ -338,16 +339,7 @@ public final class AirDataController extends JFrame {
     add(tabs, BorderLayout.CENTER);
     JPanel footer = new JPanel(new BorderLayout());
     footer.setBorder(BorderFactory.createEmptyBorder(6, 0, 0, 0));
-    record =
-        button(
-            "計測開始",
-            () -> {
-              try {
-                data.start(false);
-              } catch (Exception e) {
-                report(e);
-              }
-            });
+    record = button("計測開始", this::startRecording);
     endRecord = button("計測停止", data::stop);
     save = button("ログ保存", this::saveLog);
     actionsGrid.add(record);
@@ -704,6 +696,11 @@ public final class AirDataController extends JFrame {
     values.setProperty("demo", Boolean.toString(demo));
     values.setProperty("grbl", drive.version);
     values.setProperty("timestamp", java.time.Instant.now().toString());
+    if (calibrationLog != null) {
+      values.setProperty("pitot.serial", calibrationLog.serial());
+      values.setProperty("reference.pressure.pa", calibrationLog.pressure());
+      values.setProperty("calibration.date", calibrationLog.date());
+    }
     try (Writer writer = Files.newBufferedWriter(Paths.get(data.pending + ".run.properties"))) {
       values.store(writer, "AirDataController run context");
     }
@@ -889,7 +886,61 @@ public final class AirDataController extends JFrame {
     }
   }
 
+  void startRecording() {
+    JTextField serial = new JTextField(prefs.get("logSerial", ""), 18);
+    JTextField pressure = new JTextField(prefs.get("logPressure", ""), 18);
+    JPanel fields = new JPanel(new GridLayout(2, 2, 8, 6));
+    fields.add(new JLabel("ピトー管シリアル"));
+    fields.add(serial);
+    fields.add(new JLabel("基準動圧 [Pa]"));
+    fields.add(pressure);
+    Object[] options = {"較正用に記録", "自由保存用に記録", "キャンセル"};
+    while (true) {
+      int choice = JOptionPane.showOptionDialog(this, fields, "計測ログの登録",
+          JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, options, options[0]);
+      if (choice != 0 && choice != 1) return;
+      try {
+        CalibrationLog next = choice == 0
+            ? CalibrationLog.create(serial.getText(), pressure.getText(), java.time.LocalDate.now())
+            : null;
+        if (next != null && Files.exists(next.path(shared)))
+          throw new IllegalArgumentException("同じシリアル・基準動圧・較正日のログが既にあります。");
+        data.start(false);
+        calibrationLog = next;
+        if (next != null) {
+          prefs.put("logSerial", next.serial());
+          prefs.put("logPressure", next.pressure());
+          status("記録開始　" + next.path(shared).getFileName());
+        } else {
+          status("記録開始");
+        }
+        return;
+      } catch (IllegalArgumentException ex) {
+        JOptionPane.showMessageDialog(this, ex.getMessage(), "計測ログの登録", JOptionPane.WARNING_MESSAGE);
+      } catch (IOException ex) {
+        report(ex);
+        return;
+      }
+    }
+  }
+
   void saveLog() {
+    if (calibrationLog != null) {
+      Path target = calibrationLog.path(shared);
+      if (!Files.exists(target)) {
+        task(() -> {
+          Files.createDirectories(target.getParent());
+          data.saveNew(target);
+          calibrationLog = null;
+          status("較正ログを保存しました　" + target);
+        });
+        return;
+      }
+      if (JOptionPane.showConfirmDialog(this,
+          "同じシリアル・基準動圧・較正日のログが既にあります。別の場所に保存しますか？",
+          "較正ログの重複", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE)
+          != JOptionPane.YES_OPTION) return;
+    }
     JFileChooser f = new JFileChooser();
     f.setSelectedFile(
         new File(
@@ -908,6 +959,7 @@ public final class AirDataController extends JFrame {
     task(
         () -> {
           data.save(target);
+          calibrationLog = null;
           status("保存しました　" + target);
         });
   }

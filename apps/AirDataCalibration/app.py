@@ -7,6 +7,7 @@ from matplotlib.figure import Figure
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
 from calibration import calibration_digest, read_coefficients, read_surface_points, save_calibration, read_log, analyze_intervals, fit, estimate, compare_samples, error_totals
 from c_export import export_c
+from log_catalog import LOG_ROOT, calibration_dates, registered_logs, serials
 from charts import SURFACES, time_history, surface_mesh, draw_surface, comparison_history
 
 sys.path.append(str(Path(__file__).resolve().parents[1]))
@@ -67,8 +68,70 @@ def remove():
         del logs[item]
         files.delete(item)
     inputs_changed()
+def add_registered():
+    """シリアルと較正日の組から、較正に使うCSV一式を入れ替える。"""
+    try:
+        available = serials(LOG_ROOT)
+    except OSError as exc:
+        messagebox.showerror("登録ログ", str(exc), parent=root)
+        return
+    if not available:
+        messagebox.showinfo("登録ログ", f"登録済みの較正ログがありません。\n{LOG_ROOT}", parent=root)
+        return
+
+    dialog = tk.Toplevel(root)
+    dialog.title("登録ログを読み込む")
+    dialog.transient(root)
+    dialog.resizable(False, False)
+    fields = ttk.Frame(dialog, padding=12)
+    fields.pack(fill="both", expand=True)
+    ttk.Label(fields, text="ピトー管シリアル").grid(row=0, column=0, sticky="w", pady=4)
+    serial = ttk.Combobox(fields, state="readonly", values=available)
+    serial.grid(row=0, column=1, sticky="ew", padx=(8, 0))
+    ttk.Label(fields, text="較正日 (YYYYMMDD)").grid(row=1, column=0, sticky="w", pady=4)
+    date = ttk.Combobox(fields, state="readonly")
+    date.grid(row=1, column=1, sticky="ew", padx=(8, 0))
+
+    def refresh_dates(_event=None):
+        try:
+            dates = calibration_dates(LOG_ROOT, serial.get())
+        except OSError as exc:
+            dates = []
+            messagebox.showerror("登録ログ", str(exc), parent=dialog)
+        date.configure(values=dates)
+        date.set(dates[0] if dates else "")
+        load_button.configure(state="normal" if dates else "disabled")
+
+    def load_selection():
+        selected_serial, selected_date = serial.get(), date.get()
+        try:
+            selected = registered_logs(LOG_ROOT, selected_serial, selected_date)
+            if not selected:
+                raise ValueError("選択した較正日に対応するCSVがありません。")
+            loaded = [(str(path), pressure, read_log(path)) for path, pressure in selected]
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("登録ログ", str(exc), parent=dialog)
+            return
+
+        files.delete(*files.get_children())
+        logs.clear()
+        for path, pressure, data in loaded:
+            logs[path] = data
+            files.insert("", "end", iid=path, values=(path, pressure))
+        inputs_changed()
+        result.set(f"{selected_serial} / {selected_date} のログ {len(loaded)} 件を読み込みました。")
+        dialog.destroy()
+
+    load_button = ttk.Button(fields, text="この日のログを読み込む", command=load_selection)
+    load_button.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+    serial.bind("<<ComboboxSelected>>", refresh_dates)
+    serial.current(0)
+    refresh_dates()
+    dialog.grab_set()
+
+
 bar=ttk.Frame(frame);bar.pack(anchor='w',pady=5)
-for title,fn in [('CSV追加（複数選択可）',add),('基準動圧を変更',edit),('選択を除外',remove)]:
+for title,fn in [('登録ログを読み込む',add_registered),('CSV追加（複数選択可）',add),('基準動圧を変更',edit),('選択を除外',remove)]:
     ttk.Button(bar,text=title,command=fn).pack(side='left')
 settings=ttk.LabelFrame(frame,text='静定区間・格子設定',padding=8);settings.pack(fill='x')
 def entry(parent,i,title,default):

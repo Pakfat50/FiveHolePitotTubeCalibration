@@ -77,3 +77,10 @@ Cコード生成（RP2040等、C99 / float）
   画面最上段のボタンからAirDataControllerとG-Code Generatorを起動できます。
   関連アプリは、このアプリと同じPython環境で起動します。
   画面例は app-launcher.png を参照してください。
+
+Controllerの登録ログを較正する
+  「登録ログを読み込む」でピトー管シリアルと較正日を選びます。
+  選択日のCSV一式と基準動圧（Pa）が入力一覧に入り、既存の「較正」操作で解析できます。
+  入力一覧は選択した日のログに切り替わります。動圧の小さい順に表示します。
+  データの場所はユーザーフォルダ内の .fivehole-calibration/logs です。
+  画面例は registered-logs.png を参照してください。
