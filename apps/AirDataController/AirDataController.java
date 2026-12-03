@@ -140,23 +140,34 @@ public final class AirDataController extends JFrame {
     ports.add(sensorOpen);
     ports.add(refresh);
     JPanel safety = new JPanel(new GridLayout(2, 1, 0, 6));
-    safety.add(unlock);
     safety.add(reset);
+    safety.add(unlock);
     JPanel actionsGrid = new JPanel(new GridLayout(2, 3, 6, 6));
-    JPanel centeredActions = new JPanel(new GridBagLayout());
-    centeredActions.add(actionsGrid);
 
-    JPanel portColumn = new JPanel(new BorderLayout());
+    int groupGap = 10;
+    int portPadding = ((FlowLayout) ports.getLayout()).getHgap();
     ((FlowLayout) ports.getLayout()).setVgap(0);
-    portColumn.add(ports, BorderLayout.NORTH);
-    JPanel controls = new JPanel(new BorderLayout(10, 0));
+    JPanel controls = new JPanel(new GridBagLayout());
     controls.setBackground(Color.WHITE);
     controls.setBorder(BorderFactory.createEmptyBorder(5, 0, 5, 5));
-    for (JPanel group : new JPanel[] {ports, portColumn, safety, actionsGrid, centeredActions})
-      group.setOpaque(false);
-    controls.add(portColumn, BorderLayout.WEST);
-    controls.add(centeredActions, BorderLayout.CENTER);
-    controls.add(safety, BorderLayout.EAST);
+    for (JPanel group : new JPanel[] {ports, safety, actionsGrid}) group.setOpaque(false);
+
+    GridBagConstraints position = new GridBagConstraints();
+    position.gridy = 0;
+    position.anchor = GridBagConstraints.NORTHWEST;
+    position.gridx = 0;
+    position.insets.right = groupGap - portPadding;
+    controls.add(ports, position);
+
+    // 旧配置で中央グループの両側にあった余白を、各グループの幅に振り分ける。
+    position.gridx = 1;
+    position.weightx = 1;
+    position.fill = GridBagConstraints.BOTH;
+    position.insets.right = groupGap;
+    controls.add(actionsGrid, position);
+    position.gridx = 2;
+    position.insets.right = 0;
+    controls.add(safety, position);
     top.add(controls, BorderLayout.CENTER);
     top.add(pose, BorderLayout.SOUTH);
     add(top, BorderLayout.NORTH);
