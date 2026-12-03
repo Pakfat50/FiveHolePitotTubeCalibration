@@ -40,6 +40,7 @@ public final class AirDataController extends JFrame {
   final JButton[] minus = new JButton[4], plus = new JButton[4], zero = new JButton[4];
   final JComboBox<?>[] steps = new JComboBox<?>[4];
   final JTextField[] feeds = new JTextField[4];
+  final JTextField planName = new JTextField("G-Code未読込", 1);
   final JTextArea planText = new JTextArea();
   final JProgressBar progress = new JProgressBar();
   final JTabbedPane tabs = new JTabbedPane();
@@ -143,7 +144,15 @@ public final class AirDataController extends JFrame {
     safety.add(reset);
     safety.add(unlock);
     JPanel actionsGrid = new JPanel(new GridLayout(2, 3, 6, 6));
-    JPanel planControls = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
+    JPanel planControls = new JPanel(new BorderLayout(5, 0));
+    planControls.setBorder(BorderFactory.createEmptyBorder(0, 5, 0, 5));
+    planName.setEditable(false);
+    planName.setBackground(PanelArt.BG);
+    planName.getAccessibleContext().setAccessibleName("読込中のG-Codeファイル名");
+    planControls.add(planName, BorderLayout.CENTER);
+    JPanel planButtons = new JPanel(new GridLayout(1, 2, 5, 0));
+    planButtons.setOpaque(false);
+    planControls.add(planButtons, BorderLayout.EAST);
     JPanel connectionControls = new JPanel(new GridLayout(2, 1, 0, 6));
     connectionControls.add(ports);
     connectionControls.add(planControls);
@@ -229,8 +238,8 @@ public final class AirDataController extends JFrame {
               if (run != null) run.pause(true);
             });
     stop = button("■ 停止", this::stopRun);
-    planControls.add(load);
-    planControls.add(latest);
+    planButtons.add(load);
+    planButtons.add(latest);
     planText.setEditable(false);
     planText.setFont(new Font(Font.MONOSPACED, 0, 15));
     planText.setBackground(PanelArt.BG);
@@ -512,9 +521,13 @@ public final class AirDataController extends JFrame {
     try {
       ScanPlan p = ScanPlan.read(path);
       for (ScanPlan.Point pt : p.points) check(pt.axes);
+      String source = Files.readString(path);
       plan = p;
       planPath = path;
-      planText.setText(path + "\n\n" + Files.readString(path));
+      planName.setText(path.getFileName().toString());
+      planName.setCaretPosition(0);
+      planName.setToolTipText(path.toAbsolutePath().toString());
+      planText.setText(path + "\n\n" + source);
       progress.setMaximum(p.points.size());
       progress.setValue(0);
       showTarget(Double.NaN, Double.NaN);
