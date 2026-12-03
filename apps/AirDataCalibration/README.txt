@@ -87,3 +87,4 @@ Controllerの登録ログを較正する
   入力一覧は選択した日のログに切り替わります。動圧の小さい順に表示します。
   データの場所はユーザーフォルダ内の .fivehole-calibration/logs です。
   画面例は registered-logs.png を参照してください。
+  保存と読込の画面例は ../AirDataController/README.md を参照してください。

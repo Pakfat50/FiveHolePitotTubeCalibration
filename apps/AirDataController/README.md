@@ -78,3 +78,23 @@ AirData Calibrationの「登録ログを読み込む」でシリアルと較正�
 AirData Calibrationで保存した係数は、同じPCのユーザーフォルダ内の `.fivehole-calibration/coefficients/<シリアル>/<シリアル>_<YYYYMMDD>.csv` から取得する。「CSVファイルを指定」で従来の係数ファイルも読み込める。
 
 ![シリアルと較正データの選択](figures/coefficient-selector.png)
+
+### 較正ログの保存と読み込みの画面例
+
+以下は模擬接続で、同じ計測CSVを保存して読み込んだときの画面。
+
+1. AirDataControllerの「計測開始」でピトー管シリアルと基準動圧を入力し、「較正用に記録」を選ぶ。
+
+   ![AirDataControllerの計測ログ登録画面](figures/log-registration.png)
+
+2. 記録を停止して「ログ保存」を押す。指定形式のフォルダに保存され、画面下部の通知に保存先が出る。
+
+   ![AirDataControllerのログ保存完了画面](figures/log-saved.png)
+
+3. AirData Calibrationの「登録ログを読み込む」でシリアルと較正日を選ぶ。
+
+   ![AirData Calibrationの登録ログ選択画面](../AirDataCalibration/log-selection.png)
+
+4. 「この日のログを読み込む」を押すと、その日付のCSVと基準動圧が入力一覧に入る。
+
+   ![AirData Calibrationの登録ログ読込後](../AirDataCalibration/log-loaded.png)
