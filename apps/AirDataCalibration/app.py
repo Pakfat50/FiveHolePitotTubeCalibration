@@ -224,7 +224,13 @@ def generate_c():
             if saved_csv is None:
                 return
             refresh_calibration_identity()
-        header=export_c(OUTPUT_DIR/'C',coef,loaded_path or saved_csv)
+        source = loaded_path or saved_csv
+        try:
+            header = export_c(OUTPUT_DIR/'C', coef, source)
+        except FileExistsError as exc:
+            if not messagebox.askyesno('Cコード生成', f'{exc}\n置き換えますか？', parent=root):
+                return
+            header = export_c(OUTPUT_DIR/'C', coef, source, replace=True)
         result.set(f'Cコード保存先：output/C/{header.name}')
     except Exception as exc:
         messagebox.showerror('Cコード生成',str(exc),parent=root)

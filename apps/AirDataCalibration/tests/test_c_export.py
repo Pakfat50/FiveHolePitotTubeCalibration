@@ -12,6 +12,32 @@ from calibration import estimate
 
 
 class TestCExport(unittest.TestCase):
+    def test_dated_names_and_replacement(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            model = np.arange(30).reshape(10, 3) / 7.3
+            first = export_c(directory, model, 'PT_004_20261204.csv')
+            earlier = export_c(directory, model, 'PT-004_20261202.csv')
+            self.assertEqual(first.name, 'PT_004_20261204.h')
+            self.assertEqual(earlier.name, 'PT-004_20261202.h')
+            self.assertIn('AirDataCalibration cal_PT_004_20261204', first.read_text())
+            original = first.read_bytes()
+            earlier_original = earlier.read_bytes()
+            self.assertEqual(export_c(directory, model, 'PT_004_20261204.csv'), first)
+            with self.assertRaises(FileExistsError):
+                export_c(directory, model + 1, 'PT_004_20261204.csv')
+            self.assertEqual(first.read_bytes(), original)
+            self.assertEqual(export_c(directory, model + 1, 'PT_004_20261204.csv', replace=True), first)
+            self.assertNotEqual(first.read_bytes(), original)
+            self.assertEqual(earlier.read_bytes(), earlier_original)
+            if shutil.which('cc'):
+                unit = directory / 'check.c'
+                unit.write_text(
+                    f'#include "{first.name}"\n#include "{earlier.name}"\n'
+                    'const AirDataCalibration *get(void) { return &cal_PT_004_20261204; }\n'
+                )
+                subprocess.run(['cc', '-std=c99', '-pedantic-errors', '-fsyntax-only', str(unit)], check=True)
+
     @unittest.skipUnless(shutil.which('cc'), 'C99 compiler required')
     def test_compile_and_estimate(self):
         with tempfile.TemporaryDirectory() as tmp:

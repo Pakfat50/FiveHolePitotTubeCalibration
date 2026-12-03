@@ -61,14 +61,15 @@ z=sin(Pitch)cos(Roll) と置きます。α=atan2(z,x), β=atan2(y,hypot(x,z))。
 Cコード生成（RP2040等、C99 / float）
   入力・較正で較正または係数CSVの読込を行い、「Cコード生成」を押します。
   曲面表示のみで未保存の場合は、先に対応する係数・静定点CSVを保存します。
-  output/C に共通の airdata.c、airdata.h と、係数専用の cal_XXXX.h が揃います。
-  共通2ファイルは全較正で同一です。cal_XXXX.csv の識別子をヘッダーに引き継ぎ、
-  従来の任意名CSVでは係数から短い識別子を計算します。同名で係数の内容が異なる場合は識別子を延長します。
+  output/C に共通の airdata.c、airdata.h と、係数CSVと同じ名前のヘッダーを出力します。
+  例として PT_004_20261204.csv に対応するヘッダーは PT_004_20261204.h です。
+  同じ名前で異なる係数のヘッダーを出力するときは、置き換えを確認します。
+  従来の任意名CSVでは、短い識別子の cal_XXXX.h を出力します。
   対象の3ファイルを組込みプロジェクトにコピーし、airdata.c をCとしてビルドに含めます。
-  例（XXXX は実際の識別子 2f67 の場合）
-    #include "cal_2f67.h"
+  例（ピトー管 PT_004、較正日 20261204 の場合）
+    #include "PT_004_20261204.h"
     AirDataResult flow;
-    if (airdata_estimate(&cal_2f67, dp_aoa, dp_aos, dp_total, &flow)) {
+    if (airdata_estimate(&cal_PT_004_20261204, dp_aoa, dp_aos, dp_total, &flow)) {
         /* flow.alpha_deg, flow.beta_deg, flow.q_ref_pa を使用 */
     }
   引数の順番はAoA差圧、AoS差圧、Total差圧（すべてPa）です。迎角・横滑り角は度です。
