@@ -143,6 +143,10 @@ public final class AirDataController extends JFrame {
     safety.add(reset);
     safety.add(unlock);
     JPanel actionsGrid = new JPanel(new GridLayout(2, 3, 6, 6));
+    JPanel planControls = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
+    JPanel connectionControls = new JPanel(new GridLayout(2, 1, 0, 6));
+    connectionControls.add(ports);
+    connectionControls.add(planControls);
 
     int groupGap = 20;
     int portPadding = ((FlowLayout) ports.getLayout()).getHgap();
@@ -150,14 +154,14 @@ public final class AirDataController extends JFrame {
     JPanel controls = new JPanel(new GridBagLayout());
     controls.setBackground(Color.WHITE);
     controls.setBorder(BorderFactory.createEmptyBorder(5, 0, 5, 5));
-    for (JPanel group : new JPanel[] {ports, safety, actionsGrid}) group.setOpaque(false);
+    for (JPanel group : new JPanel[] {ports, planControls, connectionControls, safety, actionsGrid}) group.setOpaque(false);
 
     GridBagConstraints position = new GridBagConstraints();
     position.gridy = 0;
     position.anchor = GridBagConstraints.NORTHWEST;
     position.gridx = 0;
     position.insets.right = groupGap - portPadding;
-    controls.add(ports, position);
+    controls.add(connectionControls, position);
 
     // 旧配置で中央グループの両側にあった余白を、各グループの幅に振り分ける。
     position.gridx = 1;
@@ -208,7 +212,6 @@ public final class AirDataController extends JFrame {
     manualArea.add(manualActions, BorderLayout.SOUTH);
     operation.add(MonitorTheme.section("手動調整", manualArea), BorderLayout.NORTH);
     JPanel scan = new JPanel(new BorderLayout(8, 8));
-    JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT));
     load =
         button(
             "G-Codeを開く",
@@ -226,12 +229,8 @@ public final class AirDataController extends JFrame {
               if (run != null) run.pause(true);
             });
     stop = button("■ 停止", this::stopRun);
-    actions.add(load);
-    actions.add(latest);
-    actionsGrid.add(play);
-    actionsGrid.add(pause);
-    actionsGrid.add(stop);
-    scan.add(actions, BorderLayout.NORTH);
+    planControls.add(load);
+    planControls.add(latest);
     planText.setEditable(false);
     planText.setFont(new Font(Font.MONOSPACED, 0, 15));
     planText.setBackground(PanelArt.BG);
@@ -293,6 +292,9 @@ public final class AirDataController extends JFrame {
     actionsGrid.add(record);
     actionsGrid.add(endRecord);
     actionsGrid.add(save);
+    actionsGrid.add(play);
+    actionsGrid.add(pause);
+    actionsGrid.add(stop);
     footer.setBackground(Color.WHITE);
     logging.setOpaque(false);
     logging.setLayout(new BorderLayout(16, 0));
