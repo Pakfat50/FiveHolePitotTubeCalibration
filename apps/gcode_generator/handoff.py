@@ -3,8 +3,9 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 import time
+
+from repositories import write_text_atomically
 
 SHARED = Path.home() / ".fivehole-calibration"
 APPS = Path(__file__).resolve().parents[1]
@@ -13,13 +14,7 @@ APPS = Path(__file__).resolve().parents[1]
 def publish(path, text):
     """同じディレクトリ内で置換し、読込側には完成版だけを公開する。"""
     path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
-        stage = Path(tmp.name)
-    try:
-        stage.write_text(text, encoding="utf-8")
-        os.replace(stage, path)
-    finally:
-        stage.unlink(missing_ok=True)
+    write_text_atomically(path, text)
 
 
 def remember_generator():
@@ -28,16 +23,37 @@ def remember_generator():
     publish(SHARED / "generator.txt", str(APPS / "gcode_generator" / "main.py"))
 
 
-def send_plan(text, limits):
-    """G-Code単体に補正時の回転可動限界を持たせる。"""
-    limits_line = f"; CAM_LIMITS {limits.z.minimum} {limits.z.maximum} {limits.a.minimum} {limits.a.maximum}\n"
-    publish(SHARED / "latest.nc", limits_line + text)
+def gcode_directory():
+    return SHARED / "gcode"
 
 
-def open_monitor(choose_executable=None, latest=False):
-    """Controllerへ表示要求を送り、未起動なら同じPythonから起動する。"""
+def latest_generated_name():
+    """前回までに生成したG-Codeの名前を取得する。"""
+    try:
+        return (SHARED / "latest-plan.txt").read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return ""
+
+
+def remember_generated(name):
+    publish(SHARED / "latest-plan.txt", name)
+
+
+def send_plan(name):
+    """保存済みのG-Code名を送り、Controllerを必要に応じて起動する。"""
     remember_generator()
-    publish(SHARED / "show-monitor", "latest" if latest else "show")
+    publish(SHARED / "load-plan", name)
+    _ensure_monitor_running()
+
+
+def open_monitor():
+    """関連アプリの起動ボタンからControllerを表示する。"""
+    remember_generator()
+    publish(SHARED / "show-monitor", "show")
+    _ensure_monitor_running()
+
+
+def _ensure_monitor_running():
     heartbeat = SHARED / "monitor.active"
     if heartbeat.exists() and time.time() - heartbeat.stat().st_mtime < 4:
         return

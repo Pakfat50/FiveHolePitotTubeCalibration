@@ -18,6 +18,7 @@ public final class AirDataController extends JFrame {
   final boolean demo;
   final ExecutorService worker = Executors.newSingleThreadExecutor();
   final Path shared = Paths.get(System.getProperty("user.home"), ".fivehole-calibration");
+  final Path gcodeDirectory = shared.resolve("gcode");
   final Preferences prefs = Preferences.userNodeForPackage(AirDataController.class);
   volatile Device drive, sensor;
   volatile ScanRun run;
@@ -104,7 +105,7 @@ public final class AirDataController extends JFrame {
   public AirDataController(boolean demo) throws IOException {
     super("AirDataController" + (demo ? " — 模擬接続" : ""));
     this.demo = demo;
-    Files.createDirectories(shared);
+    Files.createDirectories(gcodeDirectory);
     lockChannel =
         FileChannel.open(
             shared.resolve("controller.lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
@@ -291,7 +292,7 @@ public final class AirDataController extends JFrame {
     operation.add(MonitorTheme.section("手動調整", manualArea), BorderLayout.NORTH);
     JPanel scan = new JPanel(new BorderLayout(8, 8));
     load = button("G-Codeを開く", this::openPlanChooser);
-    latest = button("最新G-Codeを読み込む", () -> readPlan(shared.resolve("latest.nc")));
+    latest = button("最新G-Codeを読み込む", this::readLatestPlan);
     play = button("▶ 実行 / 再開", this::startRun);
     pause =
         button(
@@ -589,7 +590,7 @@ public final class AirDataController extends JFrame {
   }
 
   private void openPlanChooser() {
-    JFileChooser chooser = new JFileChooser();
+    JFileChooser chooser = new JFileChooser(gcodeDirectory.toFile());
     JTextArea details = new JTextArea("G-Codeを選択してください。", 7, 23);
     details.setEditable(false);
     details.setLineWrap(true);
@@ -609,6 +610,45 @@ public final class AirDataController extends JFrame {
     });
     if (chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION)
       readPlan(chooser.getSelectedFile().toPath());
+  }
+
+  private static Path generatedPlanPath(Path shared, String name) throws IOException {
+    if (!name.endsWith(".nc") || name.contains("/") || name.contains("\\")
+        || name.chars().anyMatch(Character::isISOControl))
+      throw new IOException("G-Codeのファイル名が不正です。");
+    Path gcodeDirectory = shared.resolve("gcode");
+    Path path = gcodeDirectory.resolve(name);
+    if (!gcodeDirectory.equals(path.getParent()))
+      throw new IOException("G-Codeのファイル名が不正です。");
+    return path;
+  }
+
+  private void readLatestPlan() {
+    try {
+      readPlan(latestPlanPath(shared));
+    } catch (IOException | IllegalArgumentException ex) {
+      report(ex);
+    }
+  }
+
+  static Path latestPlanPath(Path shared) throws IOException {
+    Path reference = shared.resolve("latest-plan.txt");
+    return Files.exists(reference)
+        ? generatedPlanPath(shared, Files.readString(reference))
+        : shared.resolve("latest.nc");
+  }
+
+  static Path takeRequestedPlan(Path shared) throws IOException {
+    Path request = shared.resolve("load-plan");
+    if (!Files.exists(request)) return null;
+    Path claimed = shared.resolve("load-plan.processing");
+    // 読み込み中に次の要求が届いても、そのファイルを削除しない。
+    Files.move(request, claimed, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+    try {
+      return generatedPlanPath(shared, Files.readString(claimed));
+    } finally {
+      Files.deleteIfExists(claimed);
+    }
   }
 
   private void updatePlanSummary(String source, ScanPlan loaded) {
@@ -870,6 +910,14 @@ public final class AirDataController extends JFrame {
     monitor.repaint();
     try {
       Files.writeString(shared.resolve("monitor.active"), "active");
+      if (!busy) {
+        Path requested = takeRequestedPlan(shared);
+        if (requested != null) {
+          setVisible(true);
+          toFront();
+          readPlan(requested);
+        }
+      }
       Path request = shared.resolve("show-monitor");
       if (Files.exists(request)) {
         String s = Files.readString(request);
@@ -877,9 +925,9 @@ public final class AirDataController extends JFrame {
         Files.delete(request);
         setVisible(true);
         toFront();
-        if (s.equals("latest") && !busy) readPlan(shared.resolve("latest.nc"));
+        if (s.equals("latest") && !busy) readLatestPlan();
       }
-    } catch (IOException ex) {
+    } catch (IOException | IllegalArgumentException ex) {
       report(ex);
     }
   }

@@ -1,8 +1,23 @@
 """設定ファイルおよびGコードファイルの入出力を担当するRepository群。"""
 
 import csv
+import os
+from pathlib import Path
+import tempfile
 
 from models import AxisLimits, AxisRange, CalibrationSettings
+
+
+def write_text_atomically(path, text):
+    """同じフォルダ内で置換し、読込側には完成版だけを公開する。"""
+    path = Path(path)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+        stage = Path(tmp.name)
+    try:
+        stage.write_text(text, encoding="utf-8", newline="\n")
+        os.replace(stage, path)
+    finally:
+        stage.unlink(missing_ok=True)
 
 
 class SettingsLoadError(Exception):
@@ -238,5 +253,4 @@ class GCodeRepository:
         """
         # 呼出元が選択したパスへそのまま書き込み、存在しない親フォルダを
         # 自動生成しない。失敗時のOSErrorはGUI層で非モーダル通知する。
-        with open(path, "w", encoding="utf-8") as file:
-            file.write(text)
+        write_text_atomically(path, text)

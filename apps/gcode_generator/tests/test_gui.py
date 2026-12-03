@@ -1,5 +1,6 @@
 from dataclasses import replace
 from pathlib import Path
+from tempfile import TemporaryDirectory
 """MainWindow のGUI制御単体テスト。
 
 File: test_gui.py
@@ -11,6 +12,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from gui import MainWindow
+import handoff
 from repositories import SettingsLoadError
 from tests.test_support import make_settings
 
@@ -293,9 +295,25 @@ class TestMainWindow(unittest.TestCase):
         self._prepare_generation_state(True)
         self.gcode_generator.generate.return_value = "G21\n"
         self.window.initialization_text = ""
-        self.window._on_generate_gcode("out.nc")
-        self.gcode_generator.generate.assert_called_once_with(plan, settings, "")
-        self.gcode_repo.save.assert_called_once_with("out.nc", "G21\n")
+        with TemporaryDirectory() as tmp, patch.object(handoff, "SHARED", Path(tmp)):
+            def save(path, text):
+                Path(path).write_text(text, encoding="utf-8")
+
+            self.gcode_repo.save.side_effect = save
+            self.window._generate_gcode()
+            name = self.window.last_generated_name
+            self.assertEqual("V001_AoA-10to10_3pt_AoS-10to10_3pt_hold1s.nc", name)
+            path = Path(tmp) / "gcode" / name
+            self.assertEqual(name, handoff.latest_generated_name())
+            self.assertTrue(path.read_text().startswith("; CAM_LIMITS "))
+
+            # 生成後に入力が無効になっても、保存済みファイルを指定して送る。
+            self._prepare_generation_state(False)
+            with patch.object(handoff.subprocess, "Popen"):
+                self.window._send_plan()
+            self.assertEqual(name, (Path(tmp) / "load-plan").read_text())
+            self.assertFalse((Path(tmp) / "latest.nc").exists())
+            self.gcode_generator.generate.assert_called_once_with(plan, settings, "")
 
     def test_failed_csv_load_keeps_existing_state_and_notifies_user(self):
         """TEST-UNIT-121

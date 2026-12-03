@@ -67,8 +67,8 @@ G90"
 2. X/Y逸脱量、Z/A可動範囲外警告がないことを確認します。
 3. シミュレーションで走査順を確認します。
 4. 「Gコード生成」を押します。
-5. 保存先と.ncファイル名を指定します。
-6. 「Gコードを保存しました。」の表示を確認します。
+5. 既定のフォルダ `%USERPROFILE%\.fivehole-calibration\gcode\` に自動命名して保存されます。同名のファイルがある場合は上書きを確認します。
+6. 保存完了メッセージに表示されたファイル名を確認します。
 
 生成器はホーミング命令（`$H`）を追加しません。読み込んだ初期化コードに明記した命令はそのまま出力します。
 
@@ -116,13 +116,13 @@ mkdocs serve
 
 ## 関連アプリの起動
 
-画面最上段のボタンからAirDataControllerとAirData Calibrationを起動できる。「AirDataControllerへ送る」は、生成したG-Codeを共有してControllerで開く操作。
+画面最上段のボタンからAirDataControllerとAirData Calibrationを起動できます。「AirDataControllerへ送る」は、最後に保存したG-Codeのファイル名を渡し、Controllerでそのファイルを読み込みます。条件を変更した場合は「Gコード生成」で保存してから送ってください。
 
 ![関連アプリの起動ボタン](docs/app-launcher.png)
 
 ## G-Codeのファイル名
 
-装置設定CSVのファイル名（拡張子を除く）、AoA・AoSの範囲・点数、保持時間から、保存時のファイル名を提案します。
+装置設定CSVのファイル名（拡張子を除く）、AoA・AoSの範囲・点数、保持時間から、保存するファイル名を自動で決定します。
 
 `V001_AoA-10to10_5pt_AoS-5to5_3pt_hold1s.nc`
 

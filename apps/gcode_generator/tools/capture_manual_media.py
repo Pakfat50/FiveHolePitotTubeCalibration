@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from tempfile import TemporaryDirectory
 import time
 import tkinter as tk
 from tkinter import font as tkfont
@@ -12,6 +13,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageGrab
 import pyautogui
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import handoff
 from main import build_application
 
 
@@ -165,6 +167,8 @@ def add_gif_padding(image: Image.Image, padding: int = 24) -> Image.Image:
     return canvas
 
 
+capture_home = TemporaryDirectory()
+handoff.SHARED = Path(capture_home.name)
 root = tk.Tk()
 root.option_add("*font", "{IPAGothic} 10")
 for name in ("TkDefaultFont", "TkTextFont", "TkMenuFont", "TkCaptionFont", "TkSmallCaptionFont"):
@@ -189,12 +193,10 @@ frames.append(capture(root, "01-launch"))
 pump(root, 2.0)
 
 # 入力欄を順番にクリックし、実際のキーボード入力で設定値を入力する。
+app._on_load_settings(str(app.DEVICE_SETTINGS_DIR / "device-settings.example.csv"))
 values = {
     "aoa_min": "-20", "aoa_max": "20", "aos_min": "-20", "aos_max": "20",
-    "aoa_points": "15", "aos_points": "15", "tip_offset_x": "200", "tip_offset_y": "200",
-    "hold_time_s": "1", "feed_rate": "100", "x_min": "-100", "x_max": "100",
-    "y_min": "-100", "y_max": "100", "z_min": "-45", "z_max": "45",
-    "a_min": "-90", "a_max": "90",
+    "aoa_points": "15", "aos_points": "15", "hold_time_s": "1",
 }
 for key, value in values.items():
     type_into(root, app._entry_widgets[key], value)
@@ -217,12 +219,6 @@ simulation_window = getattr(simulation_manager, "window", None)
 if simulation_window is not None:
     simulation_window.destroy()
 pump(root, 1.0)
-output = Path("sample-output.nc")
-# キャプチャでは保存ダイアログの環境差を避けるため保存先だけ固定し、
-# Gコード生成ボタンは通常どおり画面上のマウスクリックで実行する。
-import gui
-gui.filedialog.asksaveasfilename = lambda **_kwargs: str(output)
-
 click_widget(root, app.gcode_button)
 pump(root, 1.0)
 frames.append(capture(root, "05-gcode-generated"))
@@ -248,5 +244,5 @@ normalized[0].save(
     duration=durations,
     loop=0,
 )
-output.unlink(missing_ok=True)
 root.destroy()
+capture_home.cleanup()
