@@ -173,7 +173,7 @@ public final class AirDataController extends JFrame {
     planName.setBackground(PanelArt.BG);
     planName.getAccessibleContext().setAccessibleName("読込中のG-Codeファイル名");
     planControls.add(planName, BorderLayout.CENTER);
-    JPanel planButtons = new JPanel(new GridLayout(1, 2, 5, 0));
+    JPanel planButtons = new JPanel(new BorderLayout(5, 0));
     planButtons.setOpaque(false);
     planControls.add(planButtons, BorderLayout.EAST);
     JPanel connectionControls = new JPanel(new GridLayout(2, 1, 0, 6));
@@ -266,8 +266,8 @@ public final class AirDataController extends JFrame {
               if (run != null) run.pause(true);
             });
     stop = button("■ 停止", this::stopRun);
-    planButtons.add(load);
-    planButtons.add(latest);
+    planButtons.add(load, BorderLayout.WEST);
+    planButtons.add(latest, BorderLayout.EAST);
     planText.setEditable(false);
     planText.setFont(new Font(Font.MONOSPACED, 0, 15));
     planText.setBackground(PanelArt.BG);
