@@ -98,3 +98,9 @@ AirData Calibrationで保存した係数は、同じPCのユーザーフォル�
 4. 「この日のログを読み込む」を押すと、その日付のCSVと基準動圧が入力一覧に入る。
 
    ![AirData Calibrationの登録ログ読込後](../AirDataCalibration/log-loaded.png)
+
+## G-Code読込時の計画情報
+
+「G-Codeを開く」の選択画面で、生成ファイル内の装置形態名、AoA・AoSの角度範囲と点数を確認できる。旧形式のG-Codeも読み込める。
+
+![G-Code選択時の計画情報](figures/gcode-preview.png)

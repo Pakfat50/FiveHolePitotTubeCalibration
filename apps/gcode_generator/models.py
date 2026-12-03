@@ -99,6 +99,7 @@ class CalibrationSettings:
     axis_limits: AxisLimits
     serpentine: bool
     output_comments: bool
+    configuration_name: str = "V001"
 
 
 @dataclass(frozen=True)

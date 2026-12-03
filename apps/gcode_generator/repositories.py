@@ -74,6 +74,7 @@ class SettingsRepository:
             writer.writerow(["key", "value"])
             for key in self._REQUIRED_KEYS:
                 writer.writerow([key, values[key]])
+            writer.writerow(["configuration_name", settings.configuration_name])
 
     # 対応要求: REQ-GUI-003
     def load(self, path: str) -> CalibrationSettings:
@@ -167,6 +168,7 @@ class SettingsRepository:
                 axis_limits=limits,
                 serpentine=as_bool("serpentine"),
                 output_comments=as_bool("output_comments"),
+                configuration_name=raw.get("configuration_name", "V001"),
             )
         except SettingsLoadError:
             raise

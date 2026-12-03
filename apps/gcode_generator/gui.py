@@ -6,6 +6,7 @@ from tkinter import filedialog, ttk
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 
 import handoff
+from gcode import configuration_name, plan_filename
 from models import AxisLimits, AxisRange, CalibrationPlan, CalibrationSettings, ValidationResult
 from repositories import SettingsLoadError
 
@@ -23,7 +24,7 @@ class MainWindow:
     """
 
     DEFAULT_VALUES = {
-        "aoa_min": "-10.0", "aoa_max": "10.0", "aos_min": "-10.0", "aos_max": "10.0",
+        "configuration_name": "V001", "aoa_min": "-10.0", "aoa_max": "10.0", "aos_min": "-10.0", "aos_max": "10.0",
         "aoa_points": "5", "aos_points": "5", "tip_offset_x": "100.0", "tip_offset_y": "0.0",
         "hold_time_s": "1.0", "feed_rate": "1000.0", "x_min": "-1000.0", "x_max": "1000.0",
         "y_min": "-1000.0", "y_max": "1000.0", "z_min": "-180.0", "z_max": "180.0",
@@ -116,6 +117,7 @@ class MainWindow:
         geometry.pack(fill="x", pady=(0, 8))
         self._add_value_row(geometry, 0, "Lx [mm]", "tip_offset_x")
         self._add_value_row(geometry, 1, "Ly [mm]", "tip_offset_y")
+        self._add_value_row(geometry, 2, "装置形態名", "configuration_name")
         motion = ttk.LabelFrame(outer, text="移動条件", padding=8)
         motion.pack(fill="x", pady=(0, 8))
         self._add_value_row(motion, 0, "較正点保持時間 [s]", "hold_time_s")
@@ -216,7 +218,8 @@ class MainWindow:
             tip_offset_y=f("tip_offset_y"), hold_time_s=f("hold_time_s"), feed_rate=f("feed_rate"),
             axis_limits=AxisLimits(x=AxisRange(f("x_min"), f("x_max")), y=AxisRange(f("y_min"), f("y_max")),
                                    z=AxisRange(f("z_min"), f("z_max")), a=AxisRange(f("a_min"), f("a_max"))),
-            serpentine=bool(self.serpentine_var.get()), output_comments=bool(self.output_comments_var.get()))
+            serpentine=bool(self.serpentine_var.get()), output_comments=bool(self.output_comments_var.get()),
+            configuration_name=self._widget_vars["configuration_name"].get().strip())
 
     # 対応要求: REQ-VALID-001, REQ-VALID-002
     def _find_numeric_parse_errors(self) -> set[str]:
@@ -232,7 +235,7 @@ class MainWindow:
         for key, variable in self._widget_vars.items():
             if key not in self.DEFAULT_VALUES:
                 continue
-            converter = int if key in self.INTEGER_FIELDS else float
+            converter = configuration_name if key == "configuration_name" else (int if key in self.INTEGER_FIELDS else float)
             try:
                 converter(variable.get())
             except (TypeError, ValueError):
@@ -285,7 +288,8 @@ class MainWindow:
 
         parse_errors = self._find_numeric_parse_errors()
         if parse_errors:
-            message = "数値として解釈できない入力があります。"
+            message = ("装置形態名は半角英数字・ハイフン・アンダースコアで入力してください。"
+                       if "configuration_name" in parse_errors else "数値として解釈できない入力があります。")
             self.field_errors = {key: message for key in parse_errors}
             self._apply_validation_highlights(parse_errors)
             self.status_message = message
@@ -415,7 +419,7 @@ class MainWindow:
     def _apply_settings_to_widgets(self, settings: CalibrationSettings) -> None:
         """読み込んだ設定を入力欄へ一括反映する。"""
         if not self._widget_vars: return
-        values = {"aoa_min": settings.aoa_min, "aoa_max": settings.aoa_max, "aos_min": settings.aos_min,
+        values = {"configuration_name": settings.configuration_name, "aoa_min": settings.aoa_min, "aoa_max": settings.aoa_max, "aos_min": settings.aos_min,
                   "aos_max": settings.aos_max, "aoa_points": settings.aoa_points, "aos_points": settings.aos_points,
                   "tip_offset_x": settings.tip_offset_x, "tip_offset_y": settings.tip_offset_y,
                   "hold_time_s": settings.hold_time_s, "feed_rate": settings.feed_rate,
@@ -444,9 +448,10 @@ class MainWindow:
         if path is None: return
         plan = self.controller.get_current_plan(); settings = self.controller.get_current_settings()
         if plan is None or settings is None or not self.controller.can_generate(): return
-        text = self.gcode_generator.generate(plan, settings, self.initialization_text)
-        try: self.gcode_repository.save(path, text)
-        except OSError as exc:
+        try:
+            text = self.gcode_generator.generate(plan, settings, self.initialization_text)
+            self.gcode_repository.save(path, text)
+        except (OSError, ValueError) as exc:
             self.status_message = f"Gコードを保存できません: {exc}"; self.modal_dialog_requested = False; self._refresh_status_widget(); return
         self.status_message = "Gコードを保存しました。"; self._refresh_status_widget()
 
@@ -469,13 +474,23 @@ class MainWindow:
             handoff.send_plan(self.gcode_generator.generate(plan, settings, self.initialization_text), settings.axis_limits)
             self.status_message = "最新の較正計画をAirDataControllerへ渡しました。"
             self._open_monitor(latest=True)
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             self.status_message = f"計画を渡せません: {exc}"
             self._refresh_status_widget()
 
     def _choose_generate_gcode(self) -> None:
         """Gコード保存先を選択する。"""
-        path = filedialog.asksaveasfilename(title="Gコードを保存", defaultextension=".nc", filetypes=[("NC file", "*.nc")])
+        if not self.controller.can_generate():
+            return
+        settings = self.controller.get_current_settings()
+        try:
+            filename = plan_filename(settings)
+        except ValueError as exc:
+            self.status_message = str(exc)
+            self._refresh_status_widget()
+            return
+        path = filedialog.asksaveasfilename(title="Gコードを保存", initialfile=filename,
+                                            defaultextension=".nc", filetypes=[("NC file", "*.nc")])
         if path: self._on_generate_gcode(path)
 
     def _refresh_status_widget(self) -> None:

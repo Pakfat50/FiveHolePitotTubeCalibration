@@ -1,6 +1,31 @@
 """事前計算済みCalibrationPlanからGコード文字列を生成する。"""
 
+import re
+from decimal import Decimal
+
 from models import CalibrationPlan, CalibrationSettings, PointEvaluation
+
+
+def configuration_name(value):
+    name = value.strip()
+    if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}", name) is None:
+        raise ValueError("装置形態名は半角英数字・ハイフン・アンダースコアで入力してください。")
+    return name
+
+
+def angle_text(value):
+    return format(Decimal(str(value)).normalize(), "f") if value else "0"
+
+
+def plan_info(settings):
+    return (configuration_name(settings.configuration_name),
+            angle_text(settings.aoa_min), angle_text(settings.aoa_max), str(settings.aoa_points),
+            angle_text(settings.aos_min), angle_text(settings.aos_max), str(settings.aos_points))
+
+
+def plan_filename(settings):
+    name, aoa_min, aoa_max, aoa_n, aos_min, aos_max, aos_n = plan_info(settings)
+    return f"{name}_AoA{aoa_min}to{aoa_max}_{aoa_n}pt_AoS{aos_min}to{aos_max}_{aos_n}pt.nc"
 
 
 class GCodeGenerator:
@@ -34,6 +59,7 @@ class GCodeGenerator:
             lines.extend(self._format_point(point_eval, settings))
 
         # 最終較正点に留まる仕様のため、末尾に$Hや原点復帰移動は追加しない。
+        lines.append("; AIRDATA_PLAN_V1 " + " ".join(plan_info(settings)))
         return "\n".join(lines) + "\n"
 
     # 対応要求: REQ-GCODE-002

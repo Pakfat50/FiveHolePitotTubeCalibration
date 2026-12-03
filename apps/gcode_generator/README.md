@@ -145,3 +145,11 @@ mkdocs serve
 画面最上段のボタンからAirDataControllerとAirData Calibrationを起動できる。「AirDataControllerへ送る」は、生成したG-Codeを共有してControllerで開く操作。
 
 ![関連アプリの起動ボタン](docs/app-launcher.png)
+
+## G-Codeのファイル名
+
+「装置形態名」（初期値 `V001`）とAoA・AoSの範囲・点数から、保存時のファイル名を提案します。
+
+`V001_AoA-10to10_5pt_AoS-5to5_3pt.nc`
+
+AoA・AoSの条件と装置形態名はファイル内にも記録され、AirDataControllerのファイル選択画面で確認できます。

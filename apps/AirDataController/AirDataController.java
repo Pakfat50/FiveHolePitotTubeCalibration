@@ -260,14 +260,7 @@ public final class AirDataController extends JFrame {
     manualArea.add(manualActions, BorderLayout.SOUTH);
     operation.add(MonitorTheme.section("手動調整", manualArea), BorderLayout.NORTH);
     JPanel scan = new JPanel(new BorderLayout(8, 8));
-    load =
-        button(
-            "G-Codeを開く",
-            () -> {
-              JFileChooser f = new JFileChooser();
-              if (f.showOpenDialog(this) == JFileChooser.APPROVE_OPTION)
-                readPlan(f.getSelectedFile().toPath());
-            });
+    load = button("G-Codeを開く", this::openPlanChooser);
     latest = button("最新G-Codeを読み込む", () -> readPlan(shared.resolve("latest.nc")));
     play = button("▶ 実行 / 再開", this::startRun);
     pause =
@@ -563,6 +556,36 @@ public final class AirDataController extends JFrame {
           }
           throw new IOException("実測0°合わせ未達。姿勢を確認してください。");
         });
+  }
+
+  private void openPlanChooser() {
+    JFileChooser chooser = new JFileChooser();
+    JTextArea details = new JTextArea("G-Codeを選択してください。", 7, 23);
+    details.setEditable(false);
+    details.setLineWrap(true);
+    chooser.setAccessory(new JScrollPane(details));
+    chooser.addPropertyChangeListener(JFileChooser.SELECTED_FILE_CHANGED_PROPERTY, event -> {
+      if (!(event.getNewValue() instanceof File file) || !file.isFile()) {
+        details.setText("G-Codeを選択してください。");
+        return;
+      }
+      try (var lines = Files.lines(file.toPath())) {
+        String prefix = "; AIRDATA_PLAN_V1 ";
+        String[] info = lines.filter(line -> line.startsWith(prefix)).findFirst()
+            .map(line -> line.substring(prefix.length()).trim().split("\\s+"))
+            .orElseGet(() -> new String[0]);
+        details.setText(info.length == 7
+            ? "装置形態: " + info[0]
+                + "\nAoA: " + info[1] + " ～ " + info[2] + "° / " + info[3] + "点"
+                + "\nAoS: " + info[4] + " ～ " + info[5] + "° / " + info[6] + "点"
+            : "このファイルには計画情報がありません。");
+      } catch (IOException | UncheckedIOException ex) {
+        details.setText("計画情報を読み取れません。");
+      }
+      details.setCaretPosition(0);
+    });
+    if (chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION)
+      readPlan(chooser.getSelectedFile().toPath());
   }
 
   void readPlan(Path path) {
