@@ -100,6 +100,7 @@ class CalibrationSettings:
     serpentine: bool
     output_comments: bool
     configuration_name: str = "V001"
+    initialization_file: str = ""
 
 
 @dataclass(frozen=True)

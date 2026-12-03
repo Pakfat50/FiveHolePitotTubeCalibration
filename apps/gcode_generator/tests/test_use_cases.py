@@ -9,6 +9,7 @@ import csv
 import os
 import tempfile
 import unittest
+from pathlib import Path
 
 from calibration_service import CalibrationService
 from controller import CalibrationController
@@ -958,15 +959,14 @@ class TestUseCases(unittest.TestCase):
             3. 取得した結果を期待値と比較する。
 
         パスクライテリア:
-            起動時のLyは0 mmで、2×2点の全移動にF1000が出力され、自動ホームがないこと。
+            装置設定例のLyは0 mmで、2×2点の全移動にF1000が出力され、自動ホームがないこと。
 
         検証根拠:
             実Service→Generator経路で点数と移動行数を対応付けるため、全較正点がGコードへ出力されることを確認できる。
         """
-        settings = make_settings(
-            aoa_points=2, aos_points=2,
-            tip_offset_y=float(MainWindow.DEFAULT_VALUES["tip_offset_y"]),
-            feed_rate=float(MainWindow.DEFAULT_VALUES["feed_rate"]),
+        settings = SettingsRepository().load(
+            str(Path(__file__).resolve().parents[1] / "device-settings.example.csv"),
+            scan_defaults={**MainWindow.DEFAULT_VALUES, "aoa_points": "2", "aos_points": "2"},
         )
         self.assertEqual(settings.tip_offset_y, 0.0)
         plan = self.h.service.build_plan(settings)

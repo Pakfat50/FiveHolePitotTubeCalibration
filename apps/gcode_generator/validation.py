@@ -89,7 +89,7 @@ class InputValidator:
         label: str,
     ) -> None:
         """最小値が最大値より小さいことを検証する。"""
-        if minimum >= maximum:
+        if not math.isfinite(minimum) or not math.isfinite(maximum) or minimum >= maximum:
             issues.append(cls._error(field, f"{label}の最小値は最大値より小さくする必要があります。"))
 
     @classmethod

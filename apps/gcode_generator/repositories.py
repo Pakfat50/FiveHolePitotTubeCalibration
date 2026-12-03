@@ -23,9 +23,10 @@ class SettingsRepository:
         REQ-GUI-003
     """
 
-    _REQUIRED_KEYS = (
-        "aoa_min", "aoa_max", "aos_min", "aos_max",
-        "aoa_points", "aos_points", "tip_offset_x", "tip_offset_y",
+    SCAN_KEYS = ("aoa_min", "aoa_max", "aos_min", "aos_max", "aoa_points", "aos_points")
+
+    _REQUIRED_KEYS = SCAN_KEYS + (
+        "tip_offset_x", "tip_offset_y",
         "hold_time_s", "feed_rate",
         "x_min", "x_max", "y_min", "y_max", "z_min", "z_max", "a_min", "a_max",
         "serpentine", "output_comments",
@@ -75,9 +76,11 @@ class SettingsRepository:
             for key in self._REQUIRED_KEYS:
                 writer.writerow([key, values[key]])
             writer.writerow(["configuration_name", settings.configuration_name])
+            if settings.initialization_file:
+                writer.writerow(["initialization_file", settings.initialization_file])
 
     # 対応要求: REQ-GUI-003
-    def load(self, path: str) -> CalibrationSettings:
+    def load(self, path: str, *, scan_defaults=None) -> CalibrationSettings:
         """CSVから設定を一括で読み込む。
 
         必須項目がすべて存在し、空欄でなく、構造が正しく、型変換可能であることを
@@ -117,6 +120,10 @@ class SettingsRepository:
             if key in raw:
                 raise SettingsLoadError(f"設定キーが重複しています: {key}")
             raw[key] = value
+
+        if scan_defaults is not None:
+            # 装置設定の読み込みでは、走査条件をGUI側で管理する。
+            raw.update({key: scan_defaults[key] for key in self.SCAN_KEYS})
 
         for key in self._REQUIRED_KEYS:
             if key not in raw:
@@ -169,6 +176,7 @@ class SettingsRepository:
                 serpentine=as_bool("serpentine"),
                 output_comments=as_bool("output_comments"),
                 configuration_name=raw.get("configuration_name", "V001"),
+                initialization_file=raw.get("initialization_file", "").strip(),
             )
         except SettingsLoadError:
             raise

@@ -1,3 +1,5 @@
+from dataclasses import replace
+from pathlib import Path
 """MainWindow のGUI制御単体テスト。
 
 File: test_gui.py
@@ -49,13 +51,13 @@ class TestMainWindow(unittest.TestCase):
             3. 取得した結果を期待値と比較する。
 
         パスクライテリア:
-            シミュレーション、Gコード生成、設定保存、設定読込の4ラベルを持つこと。
+            シミュレーション、Gコード生成、装置設定CSV読込のラベルを持つこと。
 
         検証根拠:
             MainWindowが公開するrequired_labels()を直接照合するため、UI構築前でも必須日本語操作名称の欠落を検出できる。
         """
         labels = self.window.required_labels()
-        for text in ("シミュレーション", "Gコード生成", "設定保存", "設定読込"):
+        for text in ("シミュレーション", "Gコード生成", "装置設定CSVを読み込む"):
             self.assertIn(text, labels)
 
     def test_validation_error_changes_target_background_and_shows_existing_message(self):
@@ -102,10 +104,11 @@ class TestMainWindow(unittest.TestCase):
 
         # 数値へ変換できない入力も、汎用inputエラーではなく該当Entryを特定する。
         self.window._widget_vars = {
-            "feed_rate": Mock(get=Mock(return_value="abc")),
+            "aoa_min": Mock(get=Mock(return_value="abc")),
             "hold_time_s": Mock(get=Mock(return_value="1.0")),
         }
-        self.assertEqual({"feed_rate"}, self.window._find_numeric_parse_errors())
+        self.assertEqual({"aoa_min"}, self.window._find_numeric_parse_errors())
+        self.window.device_settings = make_settings()
         self.window._on_gui_input_changed()
         self.assertIn("数値として解釈できない", self.window.status_message)
         self.assertFalse(self.window.modal_dialog_requested)
@@ -212,68 +215,19 @@ class TestMainWindow(unittest.TestCase):
         self.assertTrue(self.window.simulation_enabled)
         self.assertTrue(self.window.gcode_enabled)
 
-    def test_initialization_gcode_load_success(self):
-        """TEST-UNIT-106
-
-        テスト目的:
-            初期化Gコード読込成功時に内容をMainWindowが保持することを確認する。
-
-        テスト手順:
-            1. "がinitialization_textへ保存されること。
-            2. テスト対象のメソッドを呼び出して結果を取得する。
-            3. 取得した結果を期待値と比較する。
-
-        パスクライテリア:
-            Repository戻り値"G92 X0。
-
-        検証根拠:
-            I/OをMock化して成功内容だけを固定し、Window内部保持値を比較するため、イベント処理による受渡しを直接検証できる。
-        """
-        self.init_repo.load.return_value = "G92 X0\n"
-        self.window._on_load_initialization("init.txt")
-        self.assertEqual("G92 X0\n", self.window.initialization_text)
-
-    def test_save_settings_passes_current_settings_to_repository(self):
-        """TEST-UNIT-107
-
-        テスト目的:
-            設定保存イベントがControllerの現在設定をRepositoryへ渡すことを確認する。
-
-        テスト手順:
-            1. テスト対象の処理を実行し、結果を確認する。
-            2. テスト対象のメソッドを呼び出して結果を取得する。
-            3. 取得した結果を期待値と比較する。
-
-        パスクライテリア:
-            _on_save_settings("settings.csv")でsave(path,current_settings)を1回呼ぶこと。
-
-        検証根拠:
-            Controller戻り値とRepository呼出し引数を同一オブジェクトで照合するため、保存対象設定の取り違えを検出できる。
-        """
-        settings = make_settings(); self.controller.get_current_settings.return_value = settings
-        self.window._on_save_settings("settings.csv")
-        self.settings_repo.save.assert_called_once_with("settings.csv", settings)
-
-    def test_load_settings_applies_and_revalidates(self):
-        """TEST-UNIT-108
-
-        テスト目的:
-            設定読込成功時に読み込んだ設定をControllerへ適用することを確認する。
-
-        テスト手順:
-            1. テスト対象の処理を実行し、結果を確認する。
-            2. テスト対象のメソッドを呼び出して結果を取得する。
-            3. 取得した結果を期待値と比較する。
-
-        パスクライテリア:
-            Repositoryのloaded settingsをapply_settingsへ1回渡すこと。
-
-        検証根拠:
-            読込値とController呼出し引数を同一オブジェクトで確認するため、GUI側での部分変換や誤適用を検出できる。
-        """
-        settings = make_settings(); self.settings_repo.load.return_value = settings
-        self.window._on_load_settings("settings.csv")
-        self.controller.apply_settings.assert_called_once_with(settings)
+    def test_device_csv_applies_and_loads_relative_initialization(self):
+        settings = replace(make_settings(), initialization_file="init.nc")
+        self.settings_repo.load.return_value = settings
+        self.init_repo.load.return_value = "G54\n"
+        self.window.device_path_label = Mock()
+        self.window.initialization_path_label = Mock()
+        self.window.scan_options_label = Mock()
+        with patch.object(self.window, "_on_gui_input_changed") as refresh:
+            self.window._on_load_settings("rig/settings.csv")
+        self.assertEqual(settings, self.window.device_settings)
+        self.assertEqual("G54\n", self.window.initialization_text)
+        self.init_repo.load.assert_called_once_with(str(Path("rig") / "init.nc"))
+        refresh.assert_called_once_with()
 
     def test_simulation_uses_current_plan(self):
         """TEST-UNIT-109

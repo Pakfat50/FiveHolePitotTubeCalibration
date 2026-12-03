@@ -1,5 +1,7 @@
 """較正アプリケーションのTkinter Presentation層。"""
 
+from dataclasses import replace
+from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, ttk
 
@@ -7,8 +9,9 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 
 import handoff
 from gcode import configuration_name, plan_filename
-from models import AxisLimits, AxisRange, CalibrationPlan, CalibrationSettings, ValidationResult
-from repositories import SettingsLoadError
+from models import CalibrationPlan, CalibrationSettings, ValidationResult
+from repositories import SettingsLoadError, SettingsRepository
+from validation import InputValidator
 
 
 class MainWindow:
@@ -24,11 +27,8 @@ class MainWindow:
     """
 
     DEFAULT_VALUES = {
-        "configuration_name": "V001", "aoa_min": "-10.0", "aoa_max": "10.0", "aos_min": "-10.0", "aos_max": "10.0",
-        "aoa_points": "5", "aos_points": "5", "tip_offset_x": "100.0", "tip_offset_y": "0.0",
-        "hold_time_s": "1.0", "feed_rate": "1000.0", "x_min": "-1000.0", "x_max": "1000.0",
-        "y_min": "-1000.0", "y_max": "1000.0", "z_min": "-180.0", "z_max": "180.0",
-        "a_min": "-720.0", "a_max": "720.0",
+        "aoa_min": "-10.0", "aoa_max": "10.0", "aos_min": "-10.0", "aos_max": "10.0",
+        "aoa_points": "5", "aos_points": "5",
     }
     ENTRY_NORMAL_STYLE = "TEntry"
     ENTRY_ERROR_STYLE = "ValidationError.TEntry"
@@ -55,6 +55,7 @@ class MainWindow:
         self.map_view = map_view
         self.simulation_controller = simulation_controller
         self.initialization_text = ""
+        self.device_settings = None
         self.field_errors: dict[str, str] = {}
         self.status_message = "入力値を設定してください。"
         self.modal_dialog_requested = False
@@ -127,20 +128,12 @@ class MainWindow:
         for row, axis in enumerate(("x", "y", "z", "a")):
             unit = "mm" if axis in ("x", "y") else "deg"
             self._add_range_row(limits, row, f"{axis.upper()} [{unit}]", f"{axis}_min", f"{axis}_max")
-        options = ttk.LabelFrame(outer, text="オプション", padding=8)
-        options.pack(fill="x", pady=(0, 8))
-        self.serpentine_var = tk.BooleanVar(value=True)
-        self.output_comments_var = tk.BooleanVar(value=True)
-        ttk.Checkbutton(options, text="蛇行走査を使用する", variable=self.serpentine_var,
-                        command=self._on_gui_input_changed).pack(anchor="w")
-        ttk.Checkbutton(options, text="Gコードコメントを出力する", variable=self.output_comments_var,
-                        command=self._on_gui_input_changed).pack(anchor="w")
-        initialization = ttk.LabelFrame(outer, text="初期化Gコード", padding=8)
-        initialization.pack(fill="x")
-        self.initialization_path_label = ttk.Label(initialization, text="未読込", width=31)
-        self.initialization_path_label.pack(side="left", fill="x", expand=True)
-        # 短い操作名として、狭い左ペインでもボタン文字列が見切れないようにする。
-        ttk.Button(initialization, text="読込", command=self._choose_initialization_file, width=8).pack(side="right")
+        options = ttk.LabelFrame(outer, text="走査と初期化", padding=8)
+        options.pack(fill="x")
+        self.scan_options_label = ttk.Label(options, text="蛇行走査: —　コメント出力: —")
+        self.scan_options_label.pack(anchor="w")
+        self.initialization_path_label = ttk.Label(options, text="初期化Gコード: —", width=31)
+        self.initialization_path_label.pack(anchor="w")
 
     def _build_map_panel(self, parent) -> None:
         """右側にAoA/AoS較正点マップを埋め込む。"""
@@ -164,8 +157,9 @@ class MainWindow:
         self.status_label.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 8))
         files = ttk.Frame(bottom)
         files.grid(row=1, column=0, sticky="w")
-        ttk.Button(files, text="設定読込", command=self._choose_load_settings).pack(side="left", padx=(0, 6))
-        ttk.Button(files, text="設定保存", command=self._choose_save_settings).pack(side="left")
+        ttk.Button(files, text="装置設定CSVを読み込む", command=self._choose_load_settings).pack(side="left")
+        self.device_path_label = ttk.Label(files, text="未読込", width=26)
+        self.device_path_label.pack(side="left", padx=(8, 0))
         actions = ttk.Frame(bottom)
         actions.grid(row=1, column=1, sticky="e")
         self.simulation_button = ttk.Button(actions, text="シミュレーション", command=self._on_simulate)
@@ -189,16 +183,19 @@ class MainWindow:
 
     def _add_entry(self, parent, row: int, column: int, key: str, columnspan: int = 1) -> None:
         """入力変更をリアルタイム検証へ接続したEntryを追加する。"""
-        variable = tk.StringVar(value=self.DEFAULT_VALUES[key])
-        entry = ttk.Entry(parent, textvariable=variable, width=11)
+        editable = key in SettingsRepository.SCAN_KEYS
+        variable = tk.StringVar(value=self.DEFAULT_VALUES[key] if editable else "")
+        entry = ttk.Entry(parent, textvariable=variable, width=11,
+                          state="normal" if editable else "readonly")
         entry.grid(row=row, column=column, columnspan=columnspan, sticky="ew", pady=2)
-        variable.trace_add("write", lambda *_args: self._on_gui_input_changed())
+        if editable:
+            variable.trace_add("write", lambda *_args: self._on_gui_input_changed())
         self._widget_vars[key] = variable
         self._entry_widgets[key] = entry
 
     def required_labels(self) -> tuple[str, ...]:
         """GUIで必須となる操作ラベルを返す。"""
-        return ("シミュレーション", "Gコード生成", "設定保存", "設定読込")
+        return ("シミュレーション", "Gコード生成", "装置設定CSVを読み込む")
 
     def _collect_raw_input(self):
         """コントローラで検証するため、現在のGUI入力内容を収集する。"""
@@ -212,14 +209,11 @@ class MainWindow:
         """現在の入力欄をCalibrationSettingsへ変換する。"""
         def f(key: str) -> float: return float(self._widget_vars[key].get())
         def i(key: str) -> int: return int(self._widget_vars[key].get())
-        return CalibrationSettings(
+        return replace(
+            self.device_settings,
             aoa_min=f("aoa_min"), aoa_max=f("aoa_max"), aos_min=f("aos_min"), aos_max=f("aos_max"),
-            aoa_points=i("aoa_points"), aos_points=i("aos_points"), tip_offset_x=f("tip_offset_x"),
-            tip_offset_y=f("tip_offset_y"), hold_time_s=f("hold_time_s"), feed_rate=f("feed_rate"),
-            axis_limits=AxisLimits(x=AxisRange(f("x_min"), f("x_max")), y=AxisRange(f("y_min"), f("y_max")),
-                                   z=AxisRange(f("z_min"), f("z_max")), a=AxisRange(f("a_min"), f("a_max"))),
-            serpentine=bool(self.serpentine_var.get()), output_comments=bool(self.output_comments_var.get()),
-            configuration_name=self._widget_vars["configuration_name"].get().strip())
+            aoa_points=i("aoa_points"), aos_points=i("aos_points"),
+        )
 
     # 対応要求: REQ-VALID-001, REQ-VALID-002
     def _find_numeric_parse_errors(self) -> set[str]:
@@ -233,9 +227,9 @@ class MainWindow:
         """
         invalid_fields: set[str] = set()
         for key, variable in self._widget_vars.items():
-            if key not in self.DEFAULT_VALUES:
+            if key not in SettingsRepository.SCAN_KEYS:
                 continue
-            converter = configuration_name if key == "configuration_name" else (int if key in self.INTEGER_FIELDS else float)
+            converter = int if key in self.INTEGER_FIELDS else float
             try:
                 converter(variable.get())
             except (TypeError, ValueError):
@@ -260,7 +254,7 @@ class MainWindow:
         """
         if field in self.VALIDATION_FIELD_ENTRIES:
             return self.VALIDATION_FIELD_ENTRIES[field]
-        if field in self.DEFAULT_VALUES:
+        if field in self._entry_widgets:
             return (field,)
         return ()
 
@@ -286,10 +280,14 @@ class MainWindow:
         if self._updating_widgets:
             return
 
+        if self.device_settings is None:
+            self.status_message = "装置設定CSVを読み込んでください。"
+            self._refresh_status_widget()
+            return
+
         parse_errors = self._find_numeric_parse_errors()
         if parse_errors:
-            message = ("装置形態名は半角英数字・ハイフン・アンダースコアで入力してください。"
-                       if "configuration_name" in parse_errors else "数値として解釈できない入力があります。")
+            message = "数値として解釈できない入力があります。"
             self.field_errors = {key: message for key in parse_errors}
             self._apply_validation_highlights(parse_errors)
             self.status_message = message
@@ -363,64 +361,44 @@ class MainWindow:
         if hasattr(self, "send_button"): self.send_button.configure(state="normal" if self.gcode_enabled else "disabled")
         if hasattr(self, "gcode_button"): self.gcode_button.configure(state="normal" if self.gcode_enabled else "disabled")
 
-    # 対応要求: REQ-INPUT-006, REQ-GUI-005
-    def _on_load_initialization(self, path: str | None = None) -> None:
-        """初期化Gコードを読み込み、失敗時は現在状態を維持する。"""
-        if path is None: return
-        try: text = self.initialization_repository.load(path)
-        except (OSError, UnicodeError) as exc:
-            self.status_message = f"初期化Gコードを読み込めません: {exc}"; self.modal_dialog_requested = False; self._refresh_status_widget(); return
-        self.initialization_text = text
-        if hasattr(self, "initialization_path_label"): self.initialization_path_label.configure(text=path)
-        self.status_message = "初期化Gコードを読み込みました。"; self._refresh_status_widget()
-
-    def _choose_initialization_file(self) -> None:
-        """初期化Gコードのファイル選択ダイアログを表示する。"""
-        path = filedialog.askopenfilename(title="初期化Gコードを選択", filetypes=[("Text/G-code", "*.txt *.nc *.gcode"), ("すべてのファイル", "*.*")])
-        if path: self._on_load_initialization(path)
-
-    # 対応要求: REQ-GUI-003, REQ-GUI-004
-    def _on_save_settings(self, path: str | None = None) -> None:
-        """現在の設定をCSVへ保存する。"""
-        if path is None: return
-        settings = self.controller.get_current_settings()
-        if settings is None: return
-        try: self.settings_repository.save(path, settings)
-        except OSError as exc:
-            self.status_message = f"設定を保存できません: {exc}"; self.modal_dialog_requested = False; self._refresh_status_widget(); return
-        self.status_message = "設定を保存しました。"; self._refresh_status_widget()
-
-    def _choose_save_settings(self) -> None:
-        """設定CSV保存先を選択する。"""
-        path = filedialog.asksaveasfilename(title="設定を保存", defaultextension=".csv", filetypes=[("CSV", "*.csv")])
-        if path: self._on_save_settings(path)
-
-    # 対応要求: REQ-GUI-003, REQ-GUI-004, REQ-GUI-005
     def _on_load_settings(self, path: str | None = None) -> None:
-        """CSV設定を一括で読み込み、失敗時は現在状態を維持する。"""
-        if path is None: return
-        try: settings = self.settings_repository.load(path)
-        except SettingsLoadError as exc:
-            self.status_message = str(exc); self.modal_dialog_requested = False; self._refresh_status_widget(); return
-        validation = self.controller.apply_settings(settings)
-        if isinstance(validation, ValidationResult): self._update_validation_display(validation)
+        """装置設定と初期化コードを検証してから読み込む。"""
+        if path is None:
+            return
+        try:
+            settings = self.settings_repository.load(path, scan_defaults=self.DEFAULT_VALUES)
+            settings = replace(settings, configuration_name=configuration_name(settings.configuration_name))
+            validation = InputValidator().validate(settings)
+            if not validation.is_valid:
+                raise ValueError(" / ".join(issue.message for issue in validation.issues))
+            initial_path = Path(path).parent / settings.initialization_file if settings.initialization_file else None
+            initialization = self.initialization_repository.load(str(initial_path)) if initial_path else ""
+        except (ValueError, OSError, SettingsLoadError) as exc:
+            self.status_message = f"装置設定を読み込めません: {exc}"
+            self.modal_dialog_requested = False
+            self._refresh_status_widget()
+            return
+        self.device_settings = settings
+        self.initialization_text = initialization
+        self.device_path_label.configure(text=Path(path).name)
+        self.initialization_path_label.configure(
+            text=f"初期化Gコード: {initial_path.name if initial_path else 'なし'}"
+        )
+        serpentine = "あり" if settings.serpentine else "なし"
+        comments = "あり" if settings.output_comments else "なし"
+        self.scan_options_label.configure(text=f"蛇行走査: {serpentine}　コメント出力: {comments}")
         self._apply_settings_to_widgets(settings)
-        plan = self.controller.get_current_plan()
-        if isinstance(plan, CalibrationPlan):
-            self.map_view.render(plan); self.map_view.axes.grid(True, alpha=0.3); self._update_plan_status(plan)
-            if self.map_canvas is not None: self.map_canvas.draw_idle()
-        self._update_action_state()
+        self._on_gui_input_changed()
 
     def _choose_load_settings(self) -> None:
         """設定CSV読込元を選択する。"""
-        path = filedialog.askopenfilename(title="設定を読み込む", filetypes=[("CSV", "*.csv")])
+        path = filedialog.askopenfilename(title="装置設定CSVを読み込む", filetypes=[("CSV", "*.csv")])
         if path: self._on_load_settings(path)
 
     def _apply_settings_to_widgets(self, settings: CalibrationSettings) -> None:
         """読み込んだ設定を入力欄へ一括反映する。"""
         if not self._widget_vars: return
-        values = {"configuration_name": settings.configuration_name, "aoa_min": settings.aoa_min, "aoa_max": settings.aoa_max, "aos_min": settings.aos_min,
-                  "aos_max": settings.aos_max, "aoa_points": settings.aoa_points, "aos_points": settings.aos_points,
+        values = {"configuration_name": settings.configuration_name,
                   "tip_offset_x": settings.tip_offset_x, "tip_offset_y": settings.tip_offset_y,
                   "hold_time_s": settings.hold_time_s, "feed_rate": settings.feed_rate,
                   "x_min": settings.axis_limits.x.minimum, "x_max": settings.axis_limits.x.maximum,
@@ -429,8 +407,8 @@ class MainWindow:
                   "a_min": settings.axis_limits.a.minimum, "a_max": settings.axis_limits.a.maximum}
         self._updating_widgets = True
         try:
-            for key, value in values.items(): self._widget_vars[key].set(str(value))
-            self.serpentine_var.set(settings.serpentine); self.output_comments_var.set(settings.output_comments)
+            for key, value in values.items():
+                self._widget_vars[key].set(str(value))
         finally: self._updating_widgets = False
 
     # 対応要求: REQ-SIM-001, REQ-GUI-004

@@ -1,0 +1,16 @@
+key,value
+configuration_name,V001
+tip_offset_x,100
+tip_offset_y,0
+hold_time_s,1
+feed_rate,1000
+x_min,-1000
+x_max,1000
+y_min,-1000
+y_max,1000
+z_min,-180
+z_max,180
+a_min,-720
+a_max,720
+serpentine,true
+output_comments,true
