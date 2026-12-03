@@ -40,7 +40,7 @@ public final class AirDataController extends JFrame {
   final JButton[] minus = new JButton[4], plus = new JButton[4], zero = new JButton[4];
   final JComboBox<?>[] steps = new JComboBox<?>[4];
   final JTextField[] feeds = new JTextField[4];
-  final JTextField planName = new JTextField("G-Code未読込", 1);
+  final JTextField planName = new JTextField("未読込", 1);
   final JTextArea planText = new JTextArea();
   final JProgressBar progress = new JProgressBar();
   final JTabbedPane tabs = new JTabbedPane();
@@ -71,6 +71,25 @@ public final class AirDataController extends JFrame {
           }
         });
     return b;
+  }
+
+  private JComboBox<String> portSelector(boolean drive) {
+    JComboBox<String> selector = new JComboBox<>(Device.ports(drive, demo));
+    selector.setPrototypeDisplayValue("COM999");
+    if (demo) {
+      Dimension size = selector.getPreferredSize();
+      selector.setRenderer(new DefaultListCellRenderer() {
+        @Override
+        public Component getListCellRendererComponent(
+            JList<?> list, Object value, int index, boolean selected, boolean focused) {
+          return super.getListCellRendererComponent(
+              list, value == null ? null : "DEMO", index, selected, focused);
+        }
+      });
+      // サンプル名は表示だけ短縮し、幅の計測にはCOMポート名を使う。
+      selector.setPreferredSize(size);
+    }
+    return selector;
   }
 
   public AirDataController(boolean demo) throws IOException {
@@ -106,10 +125,14 @@ public final class AirDataController extends JFrame {
         });
     JPanel top = new JPanel(new BorderLayout());
     JPanel ports = new JPanel(new FlowLayout(FlowLayout.LEFT));
-    drivePort = new JComboBox<>(Device.ports(true, demo));
-    sensorPort = new JComboBox<>(Device.ports(false, demo));
-    driveOpen = button("開く", () -> connection(true));
-    sensorOpen = button("開く", () -> connection(false));
+    drivePort = portSelector(true);
+    sensorPort = portSelector(false);
+    driveOpen = button("閉じる", () -> connection(true));
+    sensorOpen = button("閉じる", () -> connection(false));
+    for (JButton open : new JButton[] {driveOpen, sensorOpen}) {
+      open.setPreferredSize(open.getPreferredSize());
+      open.setText("開く");
+    }
     JButton refresh =
         button(
             "ポート再検索",
