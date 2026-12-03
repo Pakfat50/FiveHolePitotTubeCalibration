@@ -144,7 +144,7 @@ public final class AirDataController extends JFrame {
     safety.add(unlock);
     JPanel actionsGrid = new JPanel(new GridLayout(2, 3, 6, 6));
 
-    int groupGap = 10;
+    int groupGap = 20;
     int portPadding = ((FlowLayout) ports.getLayout()).getHgap();
     ((FlowLayout) ports.getLayout()).setVgap(0);
     JPanel controls = new JPanel(new GridBagLayout());
