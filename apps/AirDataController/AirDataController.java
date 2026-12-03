@@ -181,7 +181,12 @@ public final class AirDataController extends JFrame {
     position.gridx = 2;
     position.insets.right = 0;
     controls.add(safety, position);
-    top.add(controls, BorderLayout.CENTER);
+    top.add(controls, BorderLayout.NORTH);
+    progress.setStringPainted(true);
+    Dimension progressSize = progress.getPreferredSize();
+    progress.setPreferredSize(
+        new Dimension(progressSize.width, Math.round(progressSize.height * 0.8f)));
+    top.add(progress, BorderLayout.CENTER);
     top.add(Box.createVerticalStrut(pose.getPreferredSize().height), BorderLayout.SOUTH);
     add(top, BorderLayout.NORTH);
     JPanel operation = new JPanel(new BorderLayout(12, 12));
@@ -248,7 +253,6 @@ public final class AirDataController extends JFrame {
     JScrollPane preview = new JScrollPane(planText);
     preview.setBorder(BorderFactory.createLineBorder(PanelArt.GRID));
     scan.add(preview, BorderLayout.CENTER);
-    progress.setStringPainted(true);
     operation.add(MonitorTheme.section("自動較正", scan), BorderLayout.CENTER);
     tabs.addTab("装置操作", operation);
     monitor =
@@ -304,7 +308,6 @@ public final class AirDataController extends JFrame {
     actionsGrid.add(pause);
     actionsGrid.add(stop);
     footer.setBackground(Color.WHITE);
-    footer.add(progress, BorderLayout.NORTH);
     JPanel statusLines = new JPanel(new GridLayout(2, 1));
     statusLines.setOpaque(false);
     message.setBorder(BorderFactory.createEmptyBorder(2, 15, 2, 15));
