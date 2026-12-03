@@ -6,6 +6,7 @@ docs/test_specification.md の TEST-UNIT-076..083,117..120 に対応する。
 """
 
 import csv
+from dataclasses import replace
 import os
 import tempfile
 import unittest
@@ -35,7 +36,7 @@ class TestRepositories(unittest.TestCase):
             同一オブジェクト内容を保存前後で完全比較するため、各フィールドの欠落・型変換・値変化をまとめて検出できる。
         """
         repo = SettingsRepository()
-        settings = make_settings()
+        settings = replace(make_settings(), initialization_gcode='G21\nG90\n; "初期化", 確認\n')
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "settings.csv")
             repo.save(path, settings)

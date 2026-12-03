@@ -94,12 +94,12 @@ LxおよびLyは、いずれも0.0 mm以上の有限な実数でなければな�
 
 #### REQ-INPUT-006（初期化Gコード） { #req-input-006 }
 
-ソフトウェアは、初期化用Gコードをテキストファイルから読み込めなければならない。初期化Gコード入力欄をGUIに設けてもよいが、基本操作はファイル選択とする。
+ソフトウェアは、装置設定CSVの `initialization_gcode` 欄に記入された初期化Gコードを、改行と行順を保って読み込む。ファイル選択ダイアログは、アプリ内の `device-settings/` を初期表示する。旧形式の `initialization_file` は、直書き欄が空欄または未指定の場合に読み込む。
 
 **関連成果物**
 
 - アーキテクチャ設計: [[ARCH:UC-02]]
-- 製品コード: [[API:repositories.InitializationGCodeRepository.load]]、[[API:gui.MainWindow._on_load_initialization]]
+- 製品コード: [[API:repositories.SettingsRepository.load]]、[[API:gui.MainWindow._on_load_settings]]
 - テスト仕様: [[TESTSPEC:TEST-UNIT-067]]、[[TESTSPEC:TEST-UNIT-080]]、[[TESTSPEC:TEST-UNIT-081]]、[[TESTSPEC:TEST-UNIT-106]]
 
 #### REQ-INPUT-007（オプション）

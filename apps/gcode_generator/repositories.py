@@ -76,6 +76,8 @@ class SettingsRepository:
             for key in self._REQUIRED_KEYS:
                 writer.writerow([key, values[key]])
             writer.writerow(["configuration_name", settings.configuration_name])
+            if settings.initialization_gcode:
+                writer.writerow(["initialization_gcode", settings.initialization_gcode])
             if settings.initialization_file:
                 writer.writerow(["initialization_file", settings.initialization_file])
 
@@ -101,9 +103,9 @@ class SettingsRepository:
             REQ-GUI-003
         """
         try:
-            with open(path, "r", newline="", encoding="utf-8") as file:
-                rows = list(csv.reader(file))
-        except (OSError, UnicodeError) as exc:
+            with open(path, "r", newline="", encoding="utf-8-sig") as file:
+                rows = list(csv.reader(file, strict=True))
+        except (OSError, UnicodeError, csv.Error) as exc:
             # I/O失敗もGUIで回復可能な「設定読込失敗」として統一的に通知する。
             raise SettingsLoadError(f"設定ファイルを読み込めません: {exc}") from exc
 
@@ -177,6 +179,7 @@ class SettingsRepository:
                 output_comments=as_bool("output_comments"),
                 configuration_name=raw.get("configuration_name", "V001"),
                 initialization_file=raw.get("initialization_file", "").strip(),
+                initialization_gcode=raw.get("initialization_gcode", ""),
             )
         except SettingsLoadError:
             raise

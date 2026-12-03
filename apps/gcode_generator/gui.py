@@ -26,6 +26,7 @@ class MainWindow:
         REQ-GUI-001, REQ-GUI-002, REQ-GUI-003, REQ-GUI-004, REQ-GUI-005
     """
 
+    DEVICE_SETTINGS_DIR = Path(__file__).resolve().parent / "device-settings"
     DEFAULT_VALUES = {
         "aoa_min": "-10.0", "aoa_max": "10.0", "aos_min": "-10.0", "aos_max": "10.0",
         "aoa_points": "5", "aos_points": "5", "hold_time_s": "1.0",
@@ -372,8 +373,15 @@ class MainWindow:
             validation = InputValidator().validate(settings)
             if not validation.is_valid:
                 raise ValueError(" / ".join(issue.message for issue in validation.issues))
-            initial_path = Path(path).parent / settings.initialization_file if settings.initialization_file else None
-            initialization = self.initialization_repository.load(str(initial_path)) if initial_path else ""
+            initialization = ""
+            initialization_source = "なし"
+            if settings.initialization_gcode.strip():
+                initialization = settings.initialization_gcode
+                initialization_source = "装置設定CSV"
+            elif settings.initialization_file:
+                initial_path = Path(path).parent / settings.initialization_file
+                initialization = self.initialization_repository.load(str(initial_path))
+                initialization_source = initial_path.name
         except (ValueError, OSError, SettingsLoadError) as exc:
             self.status_message = f"装置設定を読み込めません: {exc}"
             self.modal_dialog_requested = False
@@ -383,7 +391,7 @@ class MainWindow:
         self.initialization_text = initialization
         self.device_path_label.configure(text=Path(path).name)
         self.initialization_path_label.configure(
-            text=f"初期化Gコード: {initial_path.name if initial_path else 'なし'}"
+            text=f"初期化Gコード: {initialization_source}"
         )
         serpentine = "あり" if settings.serpentine else "なし"
         comments = "あり" if settings.output_comments else "なし"
@@ -393,7 +401,10 @@ class MainWindow:
 
     def _choose_load_settings(self) -> None:
         """設定CSV読込元を選択する。"""
-        path = filedialog.askopenfilename(title="装置設定CSVを読み込む", filetypes=[("CSV", "*.csv")])
+        path = filedialog.askopenfilename(
+            parent=self.root, title="装置設定CSVを読み込む",
+            initialdir=str(self.DEVICE_SETTINGS_DIR), filetypes=[("CSV", "*.csv")],
+        )
         if path: self._on_load_settings(path)
 
     def _apply_settings_to_widgets(self, settings: CalibrationSettings) -> None:

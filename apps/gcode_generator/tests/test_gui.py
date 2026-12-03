@@ -229,6 +229,25 @@ class TestMainWindow(unittest.TestCase):
         self.init_repo.load.assert_called_once_with(str(Path("rig") / "init.nc"))
         refresh.assert_called_once_with()
 
+    def test_device_csv_picker_and_embedded_initialization(self):
+        code = "G21\nG90"
+        self.settings_repo.load.return_value = replace(
+            make_settings(), initialization_gcode=code, initialization_file="legacy.nc",
+        )
+        self.window.device_path_label = Mock()
+        self.window.initialization_path_label = Mock()
+        self.window.scan_options_label = Mock()
+        with (
+            patch("gui.filedialog.askopenfilename", return_value="rig/V001.csv") as dialog,
+            patch.object(self.window, "_on_gui_input_changed"),
+        ):
+            self.window._choose_load_settings()
+        self.assertEqual(str(MainWindow.DEVICE_SETTINGS_DIR), dialog.call_args.kwargs["initialdir"])
+        self.assertTrue(MainWindow.DEVICE_SETTINGS_DIR.is_dir())
+        self.assertEqual(code, self.window.initialization_text)
+        self.window.initialization_path_label.configure.assert_called_once_with(text="初期化Gコード: 装置設定CSV")
+        self.init_repo.load.assert_not_called()
+
     def test_simulation_uses_current_plan(self):
         """TEST-UNIT-109
 

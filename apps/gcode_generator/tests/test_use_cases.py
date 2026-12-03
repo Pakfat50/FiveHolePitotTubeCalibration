@@ -9,7 +9,6 @@ import csv
 import os
 import tempfile
 import unittest
-from pathlib import Path
 
 from calibration_service import CalibrationService
 from controller import CalibrationController
@@ -965,7 +964,7 @@ class TestUseCases(unittest.TestCase):
             実Service→Generator経路で点数と移動行数を対応付けるため、全較正点がGコードへ出力されることを確認できる。
         """
         settings = SettingsRepository().load(
-            str(Path(__file__).resolve().parents[1] / "device-settings.example.csv"),
+            str(MainWindow.DEVICE_SETTINGS_DIR / "device-settings.example.csv"),
             scan_defaults={**MainWindow.DEFAULT_VALUES, "aoa_points": "2", "aos_points": "2"},
         )
         self.assertEqual(settings.tip_offset_y, 0.0)

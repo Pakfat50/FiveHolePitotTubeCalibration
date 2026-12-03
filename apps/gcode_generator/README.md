@@ -33,9 +33,18 @@ python main.py
 
 ### 装置設定CSV
 
-[記入例](device-settings.example.csv)をコピーし、装置に合わせて値を設定します。列は `key,value` です。装置形態名（CSVの拡張子を除いたファイル名）、Lx・Ly、Feed rate、X/Y/Z/Aの軸可動範囲、蛇行走査、Gコードコメントの設定は、読み込み後にテキストで参照表示されます。CSV未読込の状態では生成・送信・シミュレーションは有効になりません。
+[記入例](device-settings/device-settings.example.csv)を同じフォルダ内に `V001.csv` などの名前でコピーし、装置に合わせて値を設定します。「装置設定CSVを読み込む」を押すと、アプリ内の `apps/gcode_generator/device-settings/` がファイル選択ダイアログに最初に表示されます。
 
-初期化コードを使う場合は `initialization_file,init.nc` のような行をCSVに追加します。相対パスの基準はCSVのフォルダです。旧版の設定CSVも読み込めます。AoA・AoS・保持時間のCSV項目は画面入力を優先し、装置形態名のCSV項目はCSVファイル名を優先します。
+列は `key,value` です。装置形態名（CSVの拡張子を除いたファイル名）、Lx・Ly、Feed rate、X/Y/Z/Aの軸可動範囲、蛇行走査、Gコードコメントの設定は、読み込み後にテキストで参照表示されます。CSV未読込の状態では生成・送信・シミュレーションは有効になりません。
+
+初期化Gコードは `initialization_gcode` の値に直接書きます。複数行の場合は、改行を含む値全体を半角の二重引用符で囲みます。
+
+```csv
+initialization_gcode,"G21
+G90"
+```
+
+初期化が不要な場合は `initialization_gcode,` と空欄にできます。旧形式の `initialization_file,init.nc` が残っている場合は、直書きの値が空欄のときに既存ファイルを読み込みます。相対パスの基準はCSVのフォルダです。AoA・AoS・保持時間は画面入力を優先します。
 
 ### シミュレーションする
 

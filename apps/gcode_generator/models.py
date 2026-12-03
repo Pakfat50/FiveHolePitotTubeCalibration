@@ -101,6 +101,7 @@ class CalibrationSettings:
     output_comments: bool
     configuration_name: str = "V001"
     initialization_file: str = ""
+    initialization_gcode: str = ""
 
 
 @dataclass(frozen=True)
