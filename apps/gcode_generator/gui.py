@@ -28,7 +28,7 @@ class MainWindow:
 
     DEFAULT_VALUES = {
         "aoa_min": "-10.0", "aoa_max": "10.0", "aos_min": "-10.0", "aos_max": "10.0",
-        "aoa_points": "5", "aos_points": "5",
+        "aoa_points": "5", "aos_points": "5", "hold_time_s": "1.0",
     }
     ENTRY_NORMAL_STYLE = "TEntry"
     ENTRY_ERROR_STYLE = "ValidationError.TEntry"
@@ -114,6 +114,7 @@ class MainWindow:
         self._add_value_row(calibration, 1, "AoA 点数", "aoa_points")
         self._add_range_row(calibration, 2, "AoS [deg]", "aos_min", "aos_max")
         self._add_value_row(calibration, 3, "AoS 点数", "aos_points")
+        self._add_value_row(calibration, 4, "較正点保持時間 [s]", "hold_time_s")
         geometry = ttk.LabelFrame(outer, text="装置寸法", padding=8)
         geometry.pack(fill="x", pady=(0, 8))
         self._add_value_row(geometry, 0, "Lx [mm]", "tip_offset_x")
@@ -121,8 +122,7 @@ class MainWindow:
         self._add_value_row(geometry, 2, "装置形態名", "configuration_name")
         motion = ttk.LabelFrame(outer, text="移動条件", padding=8)
         motion.pack(fill="x", pady=(0, 8))
-        self._add_value_row(motion, 0, "較正点保持時間 [s]", "hold_time_s")
-        self._add_value_row(motion, 1, "Feed rate F [unit/min]", "feed_rate")
+        self._add_value_row(motion, 0, "Feed rate F [unit/min]", "feed_rate")
         limits = ttk.LabelFrame(outer, text="実軸可動範囲", padding=8)
         limits.pack(fill="x", pady=(0, 8))
         for row, axis in enumerate(("x", "y", "z", "a")):
@@ -212,7 +212,7 @@ class MainWindow:
         return replace(
             self.device_settings,
             aoa_min=f("aoa_min"), aoa_max=f("aoa_max"), aos_min=f("aos_min"), aos_max=f("aos_max"),
-            aoa_points=i("aoa_points"), aos_points=i("aos_points"),
+            aoa_points=i("aoa_points"), aos_points=i("aos_points"), hold_time_s=f("hold_time_s"),
         )
 
     # 対応要求: REQ-VALID-001, REQ-VALID-002
@@ -367,7 +367,7 @@ class MainWindow:
             return
         try:
             settings = self.settings_repository.load(path, scan_defaults=self.DEFAULT_VALUES)
-            settings = replace(settings, configuration_name=configuration_name(settings.configuration_name))
+            settings = replace(settings, configuration_name=configuration_name(Path(path).stem))
             validation = InputValidator().validate(settings)
             if not validation.is_valid:
                 raise ValueError(" / ".join(issue.message for issue in validation.issues))
@@ -400,7 +400,7 @@ class MainWindow:
         if not self._widget_vars: return
         values = {"configuration_name": settings.configuration_name,
                   "tip_offset_x": settings.tip_offset_x, "tip_offset_y": settings.tip_offset_y,
-                  "hold_time_s": settings.hold_time_s, "feed_rate": settings.feed_rate,
+                  "feed_rate": settings.feed_rate,
                   "x_min": settings.axis_limits.x.minimum, "x_max": settings.axis_limits.x.maximum,
                   "y_min": settings.axis_limits.y.minimum, "y_max": settings.axis_limits.y.maximum,
                   "z_min": settings.axis_limits.z.minimum, "z_max": settings.axis_limits.z.maximum,

@@ -224,7 +224,7 @@ class TestMainWindow(unittest.TestCase):
         self.window.scan_options_label = Mock()
         with patch.object(self.window, "_on_gui_input_changed") as refresh:
             self.window._on_load_settings("rig/settings.csv")
-        self.assertEqual(settings, self.window.device_settings)
+        self.assertEqual(replace(settings, configuration_name="settings"), self.window.device_settings)
         self.assertEqual("G54\n", self.window.initialization_text)
         self.init_repo.load.assert_called_once_with(str(Path("rig") / "init.nc"))
         refresh.assert_called_once_with()

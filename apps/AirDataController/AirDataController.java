@@ -1,6 +1,8 @@
 import java.awt.*;
 import java.awt.event.*;
 import java.io.*;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.nio.channels.*;
 import java.nio.file.*;
 import java.time.LocalDate;
@@ -570,16 +572,25 @@ public final class AirDataController extends JFrame {
         return;
       }
       try (var lines = Files.lines(file.toPath())) {
-        String prefix = "; AIRDATA_PLAN_V1 ";
-        String[] info = lines.filter(line -> line.startsWith(prefix)).findFirst()
-            .map(line -> line.substring(prefix.length()).trim().split("\\s+"))
+        String[] info = lines.filter(line -> line.startsWith("; AIRDATA_PLAN_V1 ")
+                || line.startsWith("; AIRDATA_PLAN_V2 "))
+            .findFirst().map(line -> line.trim().split("\\s+"))
             .orElseGet(() -> new String[0]);
-        details.setText(info.length == 7
-            ? "装置形態: " + info[0]
-                + "\nAoA: " + info[1] + " ～ " + info[2] + "° / " + info[3] + "点"
-                + "\nAoS: " + info[4] + " ～ " + info[5] + "° / " + info[6] + "点"
-            : "このファイルには計画情報がありません。");
-      } catch (IOException | UncheckedIOException ex) {
+        if (info.length < 2) {
+          details.setText("このファイルには計画情報がありません。");
+        } else {
+          boolean versionTwo = info[1].equals("AIRDATA_PLAN_V2");
+          if (info.length != (versionTwo ? 10 : 9)) {
+            details.setText("計画情報を読み取れません。");
+          } else {
+            String name = versionTwo ? URLDecoder.decode(info[2], StandardCharsets.UTF_8) : info[2];
+            details.setText("装置形態: " + name
+                + "\nAoA: " + info[3] + " ～ " + info[4] + "° / " + info[5] + "点"
+                + "\nAoS: " + info[6] + " ～ " + info[7] + "° / " + info[8] + "点"
+                + (versionTwo ? "\n保持時間: " + info[9] + " s" : ""));
+          }
+        }
+      } catch (IOException | UncheckedIOException | IllegalArgumentException ex) {
         details.setText("計画情報を読み取れません。");
       }
       details.setCaretPosition(0);

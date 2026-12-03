@@ -1,8 +1,6 @@
 key,value
-configuration_name,V001
 tip_offset_x,100
 tip_offset_y,0
-hold_time_s,1
 feed_rate,1000
 x_min,-1000
 x_max,1000

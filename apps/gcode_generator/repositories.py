@@ -23,11 +23,11 @@ class SettingsRepository:
         REQ-GUI-003
     """
 
-    SCAN_KEYS = ("aoa_min", "aoa_max", "aos_min", "aos_max", "aoa_points", "aos_points")
+    SCAN_KEYS = ("aoa_min", "aoa_max", "aos_min", "aos_max", "aoa_points", "aos_points", "hold_time_s")
 
     _REQUIRED_KEYS = SCAN_KEYS + (
         "tip_offset_x", "tip_offset_y",
-        "hold_time_s", "feed_rate",
+        "feed_rate",
         "x_min", "x_max", "y_min", "y_max", "z_min", "z_max", "a_min", "a_max",
         "serpentine", "output_comments",
     )

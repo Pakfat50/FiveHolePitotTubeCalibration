@@ -2,15 +2,15 @@
 
 import re
 from decimal import Decimal
+from urllib.parse import quote
 
 from models import CalibrationPlan, CalibrationSettings, PointEvaluation
 
 
 def configuration_name(value):
-    name = value.strip()
-    if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}", name) is None:
-        raise ValueError("装置形態名は半角英数字・ハイフン・アンダースコアで入力してください。")
-    return name
+    if not value or re.search(r'[<>:"/\\|?*\x00-\x1f]', value):
+        raise ValueError("装置構成名にファイル名として使用できない文字があります。")
+    return value
 
 
 def angle_text(value):
@@ -20,12 +20,13 @@ def angle_text(value):
 def plan_info(settings):
     return (configuration_name(settings.configuration_name),
             angle_text(settings.aoa_min), angle_text(settings.aoa_max), str(settings.aoa_points),
-            angle_text(settings.aos_min), angle_text(settings.aos_max), str(settings.aos_points))
+            angle_text(settings.aos_min), angle_text(settings.aos_max), str(settings.aos_points),
+            angle_text(settings.hold_time_s))
 
 
 def plan_filename(settings):
-    name, aoa_min, aoa_max, aoa_n, aos_min, aos_max, aos_n = plan_info(settings)
-    return f"{name}_AoA{aoa_min}to{aoa_max}_{aoa_n}pt_AoS{aos_min}to{aos_max}_{aos_n}pt.nc"
+    name, aoa_min, aoa_max, aoa_n, aos_min, aos_max, aos_n, hold = plan_info(settings)
+    return f"{name}_AoA{aoa_min}to{aoa_max}_{aoa_n}pt_AoS{aos_min}to{aos_max}_{aos_n}pt_hold{hold}s.nc"
 
 
 class GCodeGenerator:
@@ -59,7 +60,8 @@ class GCodeGenerator:
             lines.extend(self._format_point(point_eval, settings))
 
         # 最終較正点に留まる仕様のため、末尾に$Hや原点復帰移動は追加しない。
-        lines.append("; AIRDATA_PLAN_V1 " + " ".join(plan_info(settings)))
+        name, *parameters = plan_info(settings)
+        lines.append("; AIRDATA_PLAN_V2 " + " ".join([quote(name, safe=""), *parameters]))
         return "\n".join(lines) + "\n"
 
     # 対応要求: REQ-GCODE-002
