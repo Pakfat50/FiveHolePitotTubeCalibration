@@ -205,12 +205,20 @@ public final class AirDataController extends JFrame {
     position.gridx = 2;
     position.insets.right = 0;
     controls.add(safety, position);
-    top.add(controls, BorderLayout.NORTH);
+    JPanel ribbon = new JPanel(new GridLayout(1, 2, 8, 0));
+    ribbon.setBorder(BorderFactory.createEmptyBorder(6, 5, 6, 5));
+    ribbon.add(ribbonButton("G-Code Generator", this::generator));
+    ribbon.add(ribbonButton("AirData Calibration",
+        () -> launchApplication("AirDataCalibration", "app.py", "AirData Calibration")));
+    top.add(ribbon, BorderLayout.NORTH);
+    JPanel toolbar = new JPanel(new BorderLayout());
+    toolbar.add(controls, BorderLayout.NORTH);
     progress.setStringPainted(true);
     Dimension progressSize = progress.getPreferredSize();
     progress.setPreferredSize(
         new Dimension(progressSize.width, Math.round(progressSize.height * 0.8f)));
-    top.add(progress, BorderLayout.CENTER);
+    toolbar.add(progress, BorderLayout.CENTER);
+    top.add(toolbar, BorderLayout.CENTER);
     top.add(Box.createVerticalStrut(pose.getPreferredSize().height), BorderLayout.SOUTH);
     add(top, BorderLayout.NORTH);
     JPanel operation = new JPanel(new BorderLayout(12, 12));
@@ -244,7 +252,6 @@ public final class AirDataController extends JFrame {
     aAlign = button("A 実測0°へ合わせる", () -> imuZero(3));
     manualActions.add(zAlign);
     manualActions.add(aAlign);
-    manualActions.add(button("G-Code作成を開く", this::generator));
     JPanel manualArea = new JPanel(new BorderLayout());
     manualArea.add(manual, BorderLayout.CENTER);
     manualArea.add(manualActions, BorderLayout.SOUTH);
@@ -360,7 +367,7 @@ public final class AirDataController extends JFrame {
     statusLines.add(pose);
     footer.add(statusLines, BorderLayout.SOUTH);
     add(footer, BorderLayout.SOUTH);
-    setSize(1280, 960);
+    setSize(1280, 1024);
     setMinimumSize(new Dimension(1160, 880));
     setLocationRelativeTo(null);
     new javax.swing.Timer(100, e -> refresh()).start();
@@ -949,6 +956,33 @@ public final class AirDataController extends JFrame {
     }
   }
 
+  private JButton ribbonButton(String title, Runnable action) {
+    JButton launch = button(title + "  ↗", action);
+    launch.setToolTipText(title + "を起動");
+    launch.getAccessibleContext().setAccessibleName(title + "を起動");
+    launch.setPreferredSize(new Dimension(launch.getPreferredSize().width, 52));
+    return launch;
+  }
+
+  private void launchApplication(String folder, String script, String title) {
+    Path entry = Path.of("..", folder, script).toAbsolutePath().normalize();
+    try {
+      if (!Files.isRegularFile(entry)) throw new IOException("起動ファイルがありません: " + entry);
+      String python = System.getProperty("airdata.python", "python");
+      Process process = new ProcessBuilder(python, entry.toString())
+          .directory(entry.getParent().toFile())
+          .inheritIO()
+          .start();
+      status(title + "を起動しました。");
+      process.onExit().thenAccept(result -> {
+        if (result.exitValue() != 0)
+          status(title + "がエラー終了しました。Pythonの依存ライブラリを確認してください。");
+      });
+    } catch (IOException ex) {
+      report(ex);
+    }
+  }
+
   void generator() {
     try {
       Path heartbeat = shared.resolve("generator.active");
@@ -957,10 +991,7 @@ public final class AirDataController extends JFrame {
         Files.writeString(shared.resolve("show-generator"), "show");
         return;
       }
-      new ProcessBuilder(
-              Files.readString(shared.resolve("python.txt")).trim(),
-              Files.readString(shared.resolve("generator.txt")).trim())
-          .start();
+      launchApplication("gcode_generator", "main.py", "G-Code Generator");
     } catch (Exception ex) {
       report(ex);
     }

@@ -19,7 +19,7 @@ def main():
     build.mkdir(parents=True, exist_ok=True)
     sources = sorted(str(p) for p in root.glob('*.java'))
     subprocess.run([java, '-m', 'jdk.compiler/com.sun.tools.javac.Main', '-encoding', 'UTF-8', '-cp', str(jar), '-d', str(build), *sources], check=True)
-    return subprocess.call([java, '-cp', str(build) + os.pathsep + str(jar), 'AirDataController', *sys.argv[1:]], cwd=root)
+    return subprocess.call([java, f'-Dairdata.python={sys.executable}', '-cp', str(build) + os.pathsep + str(jar), 'AirDataController', *sys.argv[1:]], cwd=root)
 
 
 if __name__ == '__main__':

@@ -13,6 +13,13 @@ Windows 11ではPython 3.10以上とJDK 17以上を使用する。Java Swingで�
 
 jarとJDKは事前に取得してオフラインPCへ転送できる。起動時のダウンロードは行わない。共有先はユーザー別の`.fivehole-calibration`。未保存ログは同フォルダの`unsaved`に保持する。装置設定はJava Preferencesに保存する。
 
+## 関連アプリ
+
+ウィンドウ最上段の「G-Code Generator」と「AirData Calibration」で、計画作成と較正解析のアプリを起動できる。起動にはControllerと同じPython環境を使う。Tkinterと、各アプリの説明に記載する依存ライブラリを事前に導入しておく。
+
+- [G-Code Generator](../gcode_generator/README.md)
+- [AirData Calibration](../AirDataCalibration/README.txt)
+
 ## 実機での初回操作
 
 - RP2040には本ブランチのAirDataLoggerを書き込む。要求`I`への識別応答は`#AIRDATA 1`、要求`?`への同期応答は`#CLOCK <millis>`。通常の18列TSVは維持する。
