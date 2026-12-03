@@ -295,7 +295,11 @@ class TestMainWindow(unittest.TestCase):
         self._prepare_generation_state(True)
         self.gcode_generator.generate.return_value = "G21\n"
         self.window.initialization_text = ""
-        with TemporaryDirectory() as tmp, patch.object(handoff, "SHARED", Path(tmp)):
+        with (
+            TemporaryDirectory() as tmp,
+            patch.object(handoff, "SHARED", Path(tmp) / "shared"),
+            patch.object(handoff, "APPS", Path(tmp) / "apps"),
+        ):
             def save(path, text):
                 Path(path).write_text(text, encoding="utf-8")
 
@@ -303,7 +307,8 @@ class TestMainWindow(unittest.TestCase):
             self.window._generate_gcode()
             name = self.window.last_generated_name
             self.assertEqual("V001_AoA-10to10_3pt_AoS-10to10_3pt_hold1s.nc", name)
-            path = Path(tmp) / "gcode" / name
+            directory = Path(tmp) / "data" / "gcode"
+            path = directory / name
             self.assertEqual(name, handoff.latest_generated_name())
             self.assertTrue(path.read_text().startswith("; CAM_LIMITS "))
 
@@ -311,8 +316,8 @@ class TestMainWindow(unittest.TestCase):
             self._prepare_generation_state(False)
             with patch.object(handoff.subprocess, "Popen"):
                 self.window._send_plan()
-            self.assertEqual(name, (Path(tmp) / "load-plan").read_text())
-            self.assertFalse((Path(tmp) / "latest.nc").exists())
+            self.assertEqual([str(directory), name], (handoff.SHARED / "load-plan").read_text().splitlines())
+            self.assertFalse((handoff.SHARED / "latest.nc").exists())
             self.gcode_generator.generate.assert_called_once_with(plan, settings, "")
 
     def test_failed_csv_load_keeps_existing_state_and_notifies_user(self):

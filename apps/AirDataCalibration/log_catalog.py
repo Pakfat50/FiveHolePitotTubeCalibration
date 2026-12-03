@@ -3,9 +3,9 @@ from datetime import datetime
 from pathlib import Path
 import re
 
-SHARED = Path.home() / ".fivehole-calibration"
-LOG_ROOT = SHARED / "logs"
-COEFFICIENT_ROOT = SHARED / "coefficients"
+DATA_ROOT = Path(__file__).resolve().parents[2] / "data"
+LOG_ROOT = DATA_ROOT / "logs"
+COEFFICIENT_ROOT = DATA_ROOT / "coefficients"
 
 
 def calibration_name(serial, date):

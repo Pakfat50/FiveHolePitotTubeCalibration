@@ -12,6 +12,7 @@ import java.util.Locale;
 /** 受信専用スレッドと、描画・ダイアログの責務を分ける。 */
 public class Monitor {
   private final PApplet app;
+  private final Path projectData;
   private final Telemetry data = new Telemetry();
   private final PanelArt rawPanel=new PanelArt(false), calibratedPanel=new PanelArt(true);
   private volatile PanelArt activePanel=rawPanel;
@@ -26,6 +27,7 @@ public class Monitor {
 
   public Monitor(PApplet app) {
     this.app=app;
+    projectData=Paths.get(app.sketchPath()).resolve("../..").normalize().resolve("data");
     Component canvas=(Component)app.getSurface().getNative();
     Window win=SwingUtilities.getWindowAncestor(canvas);
     parent=win instanceof Frame?(Frame)win:null;
@@ -174,6 +176,8 @@ public class Monitor {
 
   private void chooseCalibration(){
     FileDialog dialog=new FileDialog(parent,"較正係数CSVを開く",FileDialog.LOAD);
+    Path coefficients=projectData.resolve("coefficients");
+    if(Files.isDirectory(coefficients)) dialog.setDirectory(coefficients.toString());
     dialog.setFile("*.csv");
     dialog.setVisible(true);
     String name=dialog.getFile(), dir=dialog.getDirectory();
@@ -190,6 +194,8 @@ public class Monitor {
 
   private void chooseSave(){
     FileDialog dialog=new FileDialog(parent,"CSVログの保存",FileDialog.SAVE);
+    Path logs=projectData.resolve("logs");
+    if(Files.isDirectory(logs)) dialog.setDirectory(logs.toString());
     String stamp=LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"));
     dialog.setFile("airdata_"+stamp+".csv");
     dialog.setVisible(true);

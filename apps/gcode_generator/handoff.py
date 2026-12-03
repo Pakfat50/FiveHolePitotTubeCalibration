@@ -24,25 +24,25 @@ def remember_generator():
 
 
 def gcode_directory():
-    return SHARED / "gcode"
+    return APPS.parent / "data" / "gcode"
 
 
 def latest_generated_name():
     """前回までに生成したG-Codeの名前を取得する。"""
     try:
-        return (SHARED / "latest-plan.txt").read_text(encoding="utf-8")
+        return (gcode_directory() / ".latest-plan.txt").read_text(encoding="utf-8")
     except FileNotFoundError:
         return ""
 
 
 def remember_generated(name):
-    publish(SHARED / "latest-plan.txt", name)
+    publish(gcode_directory() / ".latest-plan.txt", name)
 
 
 def send_plan(name):
     """保存済みのG-Code名を送り、Controllerを必要に応じて起動する。"""
     remember_generator()
-    publish(SHARED / "load-plan", name)
+    publish(SHARED / "load-plan", f"{gcode_directory()}\n{name}")
     _ensure_monitor_running()
 
 

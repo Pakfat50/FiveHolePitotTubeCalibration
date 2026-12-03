@@ -46,8 +46,8 @@ z=sin(Pitch)cos(Roll) と置きます。α=atan2(z,x), β=atan2(y,hypot(x,z))。
   「時系列」「推定値と真値」のCSVタブは連動します。矢印でも前後のCSVへ移動できます。
 
 較正結果の保存・読込
-  「較正して係数CSVを保存」は、ユーザーフォルダの
-  .fivehole-calibration/coefficients/<シリアル>/ に <シリアル>_<YYYYMMDD>.csv を保存します。
+  「較正して係数CSVを保存」は、リポジトリ内の
+  data/coefficients/<シリアル>/ に <シリアル>_<YYYYMMDD>.csv を保存します。
   静定点は同じ場所の <シリアル>_<YYYYMMDD>_points.csv に保存します。
   登録ログから較正した場合は、そのシリアルとログの較正日を使います。
   CSVを手動で追加した場合は、保存時にシリアルと較正日を入力します。
@@ -61,7 +61,8 @@ z=sin(Pitch)cos(Roll) と置きます。α=atan2(z,x), β=atan2(y,hypot(x,z))。
 Cコード生成（RP2040等、C99 / float）
   入力・較正で較正または係数CSVの読込を行い、「Cコード生成」を押します。
   曲面表示のみで未保存の場合は、先に対応する係数・静定点CSVを保存します。
-  output/C に共通の airdata.c、airdata.h と、係数CSVと同じ名前のヘッダーを出力します。
+  リポジトリ内の apps/AirDataCalibration/output/C に共通の airdata.c、airdata.h と、
+  係数CSVと同じ名前のヘッダーを出力します。
   例として PT_004_20261204.csv に対応するヘッダーは PT_004_20261204.h です。
   同じ名前で異なる係数のヘッダーを出力するときは、置き換えを確認します。
   従来の任意名CSVでは、短い識別子の cal_XXXX.h を出力します。
@@ -85,6 +86,6 @@ Controllerの登録ログを較正する
   「登録ログを読み込む」でピトー管シリアルと較正日を選びます。
   選択日のCSV一式と基準動圧（Pa）が入力一覧に入り、既存の「較正」操作で解析できます。
   入力一覧は選択した日のログに切り替わります。動圧の小さい順に表示します。
-  データの場所はユーザーフォルダ内の .fivehole-calibration/logs です。
+  データの場所はリポジトリ内の data/logs です。
   画面例は registered-logs.png を参照してください。
   保存と読込の画面例は ../AirDataController/README.md を参照してください。

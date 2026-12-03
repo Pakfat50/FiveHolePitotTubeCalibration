@@ -55,6 +55,7 @@ public class Smoke {
   }
 
   public static void main(String[] args) throws Exception {
+    System.setProperty("airdata.data", Files.createTempDirectory("airdata-smoke-").toString());
     ui(
         () -> {
           try {
@@ -108,7 +109,7 @@ public class Smoke {
     String csv = Files.readString(app.data.pending);
     if (!csv.contains(",1,1,1.0,2.0,"))
       throw new AssertionError("保持ログ " + csv.substring(Math.max(0, csv.length() - 200)));
-    Path catalog = CalibrationLog.create("PT_004", "25.50", java.time.LocalDate.now()).path(app.shared);
+    Path catalog = CalibrationLog.create("PT_004", "25.50", java.time.LocalDate.now()).path(app.projectData);
     waitFor(() -> app.save.isEnabled());
     ui(Smoke::saveRegisteredLog);
     waitFor(() -> !app.busy);

@@ -10,3 +10,5 @@
 Gコード生成アプリで較正装置の走査を計画します。走査中はRP2040が100 Hzを目標に18列のTSVを送信し、AirDataMonitorが差圧・姿勢を表示してCSVに記録します。AirDataCalibrationにそのCSVとファイルごとの基準動圧［Pa］を入力すると、静定点一覧と迎角・横滑り角・動圧を推定する係数CSVが得られます。
 
 [Gコード生成アプリの操作・開発手順](apps/gcode_generator/README.md) · [表示GUIの使い方](apps/AirDataMonitor/使い方.txt) · [係数導出アプリの使い方](apps/AirDataCalibration/README.txt)
+
+[Gコード・装置構成CSV・計測ログ・較正ファイルの保存先](data/README.md)

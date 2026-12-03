@@ -18,7 +18,9 @@ public final class AirDataController extends JFrame {
   final boolean demo;
   final ExecutorService worker = Executors.newSingleThreadExecutor();
   final Path shared = Paths.get(System.getProperty("user.home"), ".fivehole-calibration");
-  final Path gcodeDirectory = shared.resolve("gcode");
+  final Path projectData =
+      Path.of(System.getProperty("airdata.data", "../../data")).toAbsolutePath().normalize();
+  final Path gcodeDirectory = projectData.resolve("gcode");
   final Preferences prefs = Preferences.userNodeForPackage(AirDataController.class);
   volatile Device drive, sensor;
   volatile ScanRun run;
@@ -612,11 +614,10 @@ public final class AirDataController extends JFrame {
       readPlan(chooser.getSelectedFile().toPath());
   }
 
-  private static Path generatedPlanPath(Path shared, String name) throws IOException {
+  private static Path generatedPlanPath(Path gcodeDirectory, String name) throws IOException {
     if (!name.endsWith(".nc") || name.contains("/") || name.contains("\\")
         || name.chars().anyMatch(Character::isISOControl))
       throw new IOException("G-Codeのファイル名が不正です。");
-    Path gcodeDirectory = shared.resolve("gcode");
     Path path = gcodeDirectory.resolve(name);
     if (!gcodeDirectory.equals(path.getParent()))
       throw new IOException("G-Codeのファイル名が不正です。");
@@ -625,27 +626,30 @@ public final class AirDataController extends JFrame {
 
   private void readLatestPlan() {
     try {
-      readPlan(latestPlanPath(shared));
+      readPlan(latestPlanPath(gcodeDirectory));
     } catch (IOException | IllegalArgumentException ex) {
       report(ex);
     }
   }
 
-  static Path latestPlanPath(Path shared) throws IOException {
-    Path reference = shared.resolve("latest-plan.txt");
-    return Files.exists(reference)
-        ? generatedPlanPath(shared, Files.readString(reference))
-        : shared.resolve("latest.nc");
+  static Path latestPlanPath(Path gcodeDirectory) throws IOException {
+    Path reference = gcodeDirectory.resolve(".latest-plan.txt");
+    if (!Files.exists(reference))
+      throw new IOException("最新のG-Codeが未登録です。「G-Codeを開く」から選択してください。");
+    return generatedPlanPath(gcodeDirectory, Files.readString(reference));
   }
 
-  static Path takeRequestedPlan(Path shared) throws IOException {
+  static Path takeRequestedPlan(Path shared, Path gcodeDirectory) throws IOException {
     Path request = shared.resolve("load-plan");
     if (!Files.exists(request)) return null;
     Path claimed = shared.resolve("load-plan.processing");
     // 読み込み中に次の要求が届いても、そのファイルを削除しない。
     Files.move(request, claimed, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
     try {
-      return generatedPlanPath(shared, Files.readString(claimed));
+      var fields = Files.readAllLines(claimed);
+      if (fields.size() != 2 || !Files.isSameFile(Path.of(fields.get(0)), gcodeDirectory))
+        throw new IOException("このリポジトリのG-Codeを送信してください。");
+      return generatedPlanPath(gcodeDirectory, fields.get(1));
     } finally {
       Files.deleteIfExists(claimed);
     }
@@ -911,7 +915,7 @@ public final class AirDataController extends JFrame {
     try {
       Files.writeString(shared.resolve("monitor.active"), "active");
       if (!busy) {
-        Path requested = takeRequestedPlan(shared);
+        Path requested = takeRequestedPlan(shared, gcodeDirectory);
         if (requested != null) {
           setVisible(true);
           toFront();
@@ -1032,7 +1036,7 @@ public final class AirDataController extends JFrame {
       if (choice != 0) return;
       try {
         CalibrationLog log = CalibrationLog.create(serial.getText(), pressure.getText(), recordingDate);
-        Path target = log.path(shared);
+        Path target = log.path(projectData);
         if (Files.exists(target))
           throw new IllegalArgumentException("同じシリアル・基準動圧・較正日のログが既にあります。");
         Properties metadata = new Properties();
@@ -1054,13 +1058,14 @@ public final class AirDataController extends JFrame {
   }
 
   private void saveLogToChosenPath() {
-    JFileChooser f = new JFileChooser();
+    Path logs = projectData.resolve("logs");
+    JFileChooser f = new JFileChooser(logs.toFile());
     f.setSelectedFile(
-        new File(
+        logs.resolve(
             "airdata_"
                 + java.time.LocalDateTime.now()
                     .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"))
-                + ".csv"));
+                + ".csv").toFile());
     if (f.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return;
     Path path = f.getSelectedFile().toPath();
     if (!path.toString().toLowerCase().endsWith(".csv")) path = Paths.get(path + ".csv");
@@ -1077,7 +1082,8 @@ public final class AirDataController extends JFrame {
   }
 
   void chooseCalibration() throws IOException {
-    SortedMap<String, List<Path>> catalog = Calibration.list(shared.resolve("coefficients"));
+    Path coefficients = projectData.resolve("coefficients");
+    SortedMap<String, List<Path>> catalog = Calibration.list(coefficients);
     JComboBox<String> serial = new JComboBox<>(catalog.keySet().toArray(String[]::new));
     JComboBox<String> file = new JComboBox<>();
     Runnable updateFiles = () -> {
@@ -1107,7 +1113,7 @@ public final class AirDataController extends JFrame {
     if (!catalog.isEmpty() && choice == 0) {
       selected = catalog.get((String) serial.getSelectedItem()).get(file.getSelectedIndex());
     } else if (choice == (catalog.isEmpty() ? 0 : 1)) {
-      JFileChooser chooser = new JFileChooser();
+      JFileChooser chooser = new JFileChooser(coefficients.toFile());
       if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
       selected = chooser.getSelectedFile().toPath();
     } else {

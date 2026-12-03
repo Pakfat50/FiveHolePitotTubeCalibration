@@ -47,7 +47,7 @@ def ask_q(path,value=None):
     return simpledialog.askfloat('基準動圧',f'{path}\n基準動圧 [Pa]',parent=root,initialvalue=value,minvalue=0.000001)
 def add():
     global registered_session
-    for p in filedialog.askopenfilenames(parent=root,filetypes=[('計測CSV','*.csv')]):
+    for p in filedialog.askopenfilenames(parent=root,initialdir=LOG_ROOT,filetypes=[('計測CSV','*.csv')]):
         if files.exists(p): continue
         q=ask_q(p)
         if q is not None:

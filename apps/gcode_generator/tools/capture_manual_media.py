@@ -169,6 +169,7 @@ def add_gif_padding(image: Image.Image, padding: int = 24) -> Image.Image:
 
 capture_home = TemporaryDirectory()
 handoff.SHARED = Path(capture_home.name)
+handoff.APPS = Path(capture_home.name) / "apps"
 root = tk.Tk()
 root.option_add("*font", "{IPAGothic} 10")
 for name in ("TkDefaultFont", "TkTextFont", "TkMenuFont", "TkCaptionFont", "TkSmallCaptionFont"):

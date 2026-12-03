@@ -4,7 +4,7 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 
-/** 計測開始時に較正ログの保存先を確定する。 */
+/** シリアル・動圧・計測日から較正ログの保存先を組み立てる。 */
 record CalibrationLog(String serial, String pressure, String date) {
   static CalibrationLog create(String serial, String pressure, LocalDate date) {
     serial = serial.trim();
@@ -21,8 +21,8 @@ record CalibrationLog(String serial, String pressure, String date) {
         serial, q.stripTrailingZeros().toPlainString(), date.format(DateTimeFormatter.BASIC_ISO_DATE));
   }
 
-  Path path(Path shared) {
-    return shared.resolve("logs").resolve(serial).resolve(date)
+  Path path(Path projectData) {
+    return projectData.resolve("logs").resolve(serial).resolve(date)
         .resolve(serial + "_" + pressure + "_" + date + ".csv");
   }
 }
