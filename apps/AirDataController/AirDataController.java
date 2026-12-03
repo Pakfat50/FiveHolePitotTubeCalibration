@@ -182,7 +182,6 @@ public final class AirDataController extends JFrame {
     position.insets.right = 0;
     controls.add(safety, position);
     top.add(controls, BorderLayout.CENTER);
-    top.add(pose, BorderLayout.SOUTH);
     add(top, BorderLayout.NORTH);
     JPanel operation = new JPanel(new BorderLayout(12, 12));
     operation.setBorder(BorderFactory.createEmptyBorder(14, 18, 14, 18));
@@ -310,7 +309,11 @@ public final class AirDataController extends JFrame {
     logging.add(commandTarget, BorderLayout.WEST);
     logging.add(progress, BorderLayout.CENTER);
     footer.add(logging, BorderLayout.NORTH);
-    footer.add(message, BorderLayout.SOUTH);
+    JPanel statusLines = new JPanel(new GridLayout(2, 1));
+    statusLines.setOpaque(false);
+    statusLines.add(message);
+    statusLines.add(pose);
+    footer.add(statusLines, BorderLayout.SOUTH);
     add(footer, BorderLayout.SOUTH);
     setSize(1280, 930);
     setMinimumSize(new Dimension(1160, 850));
