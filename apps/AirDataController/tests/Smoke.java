@@ -61,7 +61,12 @@ public class Smoke {
         plan, "G21\nG90\nG94\nG01 X0 Y0 Z1 A2 F60\nG04 P1\nG01 X0 Y0 Z2 A3 F60\nG04 P1\n");
     ui(() -> app.readPlan(plan));
     if (app.plan == null) throw new AssertionError("計画読込");
-    ui(() -> app.startRun());
+    ui(() -> app.tabs.setSelectedIndex(1));
+    waitFor(() -> app.record.isEnabled());
+    ui(() -> app.record.doClick());
+    if (!app.data.recording) throw new AssertionError("計測開始");
+    waitFor(() -> app.play.isEnabled());
+    ui(() -> app.play.doClick());
     waitFor(() -> app.run != null);
     waitFor(() -> app.progress.getValue() == 1);
     ui(() -> app.pause.doClick());
@@ -76,6 +81,10 @@ public class Smoke {
     if (!csv.contains(",1,1,1.0,2.0,"))
       throw new AssertionError("保持ログ " + csv.substring(Math.max(0, csv.length() - 200)));
     app.data.save(Path.of(args[0], "smoke.csv"));
+    ui(() -> app.startRun(false));
+    waitFor(() -> !app.busy);
+    if (app.progress.getValue() != 2 || app.data.pending != null)
+      throw new AssertionError("記録なし自動試験");
     ui(() -> app.tabs.setSelectedIndex(1));
     shot(args[0] + "/actual_monitor_raw.png");
     ui(() -> app.active = app.calibrated);

@@ -178,6 +178,42 @@ public class Telemetry {
     recording = true;
   }
 
+  /** 試験前の計測も保持したまま、試験指令列を追加する。 */
+  public synchronized void prepareScanLog() throws IOException {
+    if (!recording) throw new IOException("計測記録が停止しました。");
+    if (scanLog) return;
+    writer.flush();
+    Path previous = pending;
+    Path expanded = Files.createTempFile(previous.getParent(), "airdata-", ".csv");
+    BufferedWriter nextWriter = null;
+    try {
+      nextWriter = Files.newBufferedWriter(expanded, StandardCharsets.UTF_8);
+      nextWriter.write(HEADER + ScanSamples.HEADER + "\r\n");
+      try (BufferedReader reader = Files.newBufferedReader(previous, StandardCharsets.UTF_8)) {
+        reader.readLine();
+        String row;
+        while ((row = reader.readLine()) != null) {
+          nextWriter.write(row + "," + ScanSamples.EMPTY + "\r\n");
+        }
+      }
+      nextWriter.flush();
+    } catch (IOException ex) {
+      if (nextWriter != null) nextWriter.close();
+      Files.deleteIfExists(expanded);
+      throw ex;
+    }
+    BufferedWriter previousWriter = writer;
+    writer = nextWriter;
+    pending = expanded;
+    scanLog = true;
+    try {
+      previousWriter.close();
+      Files.delete(previous);
+    } catch (IOException ex) {
+      previous.toFile().deleteOnExit();
+    }
+  }
+
   public synchronized void stop() {
     recording = false;
     if (writer == null) return;

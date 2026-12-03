@@ -34,6 +34,8 @@ public final class AirDataController extends JFrame {
       latest,
       settings;
   final JButton record, endRecord, save;
+  final JLabel commandTarget = new JLabel("指示値　Roll —　Pitch —　α —　β —");
+  double correctionFeed;
   final JLabel[] coords = new JLabel[4];
   final JButton[] minus = new JButton[4], plus = new JButton[4], zero = new JButton[4];
   final JComboBox<?>[] steps = new JComboBox<?>[4];
@@ -56,7 +58,7 @@ public final class AirDataController extends JFrame {
 
   JButton button(String text, Runnable action) {
     JButton b = new JButton(text);
-    MonitorTheme.button(b, text.startsWith("▶") || text.equals("記録開始"), text.equals("リセット"));
+    MonitorTheme.button(b, text.startsWith("▶") || text.equals("計測開始"), text.equals("リセット"));
     b.setToolTipText(text);
     b.getAccessibleContext().setAccessibleName(text);
     b.addActionListener(
@@ -88,6 +90,7 @@ public final class AirDataController extends JFrame {
     leave = prefs.getDouble("control3", .4);
     zPlay = prefs.getDouble("control4", 0);
     aPlay = prefs.getDouble("control5", 0);
+    correctionFeed = prefs.getDouble("correctionFeed", 60);
     limitsReady = prefs.getBoolean("limitsReady", false);
     for (int j = 0; j < 4; j++) {
       low[j] = prefs.getDouble("low" + j, -10);
@@ -100,7 +103,7 @@ public final class AirDataController extends JFrame {
             shutdown();
           }
         });
-    JPanel top = new JPanel(new GridLayout(2, 1));
+    JPanel top = new JPanel(new GridLayout(3, 1));
     JPanel connection = new JPanel(new FlowLayout(FlowLayout.LEFT));
     drivePort = new JComboBox<>(Device.ports(true, demo));
     sensorPort = new JComboBox<>(Device.ports(false, demo));
@@ -141,11 +144,11 @@ public final class AirDataController extends JFrame {
     safety.add(reset);
     JPanel connectionRow = new JPanel(new BorderLayout());
     connectionRow.add(connection, BorderLayout.CENTER);
-    connectionRow.add(safety, BorderLayout.EAST);
     connection.setBackground(Color.WHITE);
     safety.setBackground(Color.WHITE);
     connectionRow.setBackground(Color.WHITE);
     top.add(connectionRow);
+    top.add(safety);
     top.add(pose);
     add(top, BorderLayout.NORTH);
     JPanel operation = new JPanel(new BorderLayout(12, 12));
@@ -205,9 +208,9 @@ public final class AirDataController extends JFrame {
     stop = button("■ 停止", this::stopRun);
     actions.add(load);
     actions.add(latest);
-    actions.add(play);
-    actions.add(pause);
-    actions.add(stop);
+    safety.add(play, 0);
+    safety.add(pause, 1);
+    safety.add(stop, 2);
     scan.add(actions, BorderLayout.NORTH);
     planText.setEditable(false);
     planText.setFont(new Font(Font.MONOSPACED, 0, 15));
@@ -218,7 +221,6 @@ public final class AirDataController extends JFrame {
     preview.setBorder(BorderFactory.createLineBorder(PanelArt.GRID));
     scan.add(preview, BorderLayout.CENTER);
     progress.setStringPainted(true);
-    scan.add(progress, BorderLayout.SOUTH);
     operation.add(MonitorTheme.section("自動較正", scan), BorderLayout.CENTER);
     tabs.addTab("装置操作", operation);
     monitor =
@@ -239,7 +241,7 @@ public final class AirDataController extends JFrame {
                 busy,
                 data.written,
                 data.invalid,
-                message.getText(),
+                "",
                 calibration == null ? "係数CSV未選択" : calibration.filename);
             g.dispose();
           }
@@ -258,7 +260,7 @@ public final class AirDataController extends JFrame {
     JPanel logging = new JPanel(new FlowLayout(FlowLayout.LEFT));
     record =
         button(
-            "記録開始",
+            "計測開始",
             () -> {
               try {
                 data.start(false);
@@ -266,13 +268,16 @@ public final class AirDataController extends JFrame {
                 report(e);
               }
             });
-    endRecord = button("記録停止", data::stop);
+    endRecord = button("計測停止", data::stop);
     save = button("ログを保存", this::saveLog);
-    logging.add(record);
-    logging.add(endRecord);
-    logging.add(save);
+    safety.add(record, 3);
+    safety.add(endRecord, 4);
+    safety.add(save, 5);
     footer.setBackground(Color.WHITE);
     logging.setOpaque(false);
+    logging.setLayout(new BorderLayout(16, 0));
+    logging.add(commandTarget, BorderLayout.WEST);
+    logging.add(progress, BorderLayout.CENTER);
     footer.add(logging, BorderLayout.NORTH);
     footer.add(message, BorderLayout.SOUTH);
     add(footer, BorderLayout.SOUTH);
@@ -315,8 +320,9 @@ public final class AirDataController extends JFrame {
   }
 
   void status(String text) {
-    if (SwingUtilities.isEventDispatchThread()) message.setText(text);
-    else SwingUtilities.invokeLater(() -> message.setText(text));
+    String line = Objects.toString(text, "").replaceAll("\\R", " ");
+    if (SwingUtilities.isEventDispatchThread()) message.setText(line);
+    else SwingUtilities.invokeLater(() -> message.setText(line));
   }
 
   void report(Exception ex) {
@@ -489,6 +495,7 @@ public final class AirDataController extends JFrame {
       planText.setText(path + "\n\n" + Files.readString(path));
       progress.setMaximum(p.points.size());
       progress.setValue(0);
+      showTarget(Double.NaN, Double.NaN);
       status("G-Code読込　" + p.points.size() + "点");
     } catch (Exception ex) {
       report(ex);
@@ -500,12 +507,21 @@ public final class AirDataController extends JFrame {
       run.pause(false);
       return;
     }
+    if (busy) return;
+    if (!data.recording
+        && JOptionPane.showConfirmDialog(this, "計測データを記録していません。記録せずに自動試験を開始しますか？",
+            "計測記録なし", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE)
+            != JOptionPane.YES_OPTION) return;
+    startRun(data.recording);
+  }
+
+  void startRun(boolean recording) {
     task(
         () -> {
           if (plan == null || sensor == null || !allOrigins())
             throw new IOException("計画・IMU接続・全軸原点確定が必要です。");
           for (ScanPlan.Point p : plan.points) check(p.axes);
-          data.start(true);
+          if (recording) data.prepareScanLog();
           drive.replies.clear();
           ScanRun r =
               new ScanRun(
@@ -530,6 +546,10 @@ public final class AirDataController extends JFrame {
                       check(a);
                     }
 
+                    public void target(double pitch, double roll) {
+                      SwingUtilities.invokeLater(() -> showTarget(pitch, roll));
+                    }
+
                     public void progress(int n) {
                       SwingUtilities.invokeLater(() -> progress.setValue(n));
                     }
@@ -539,27 +559,42 @@ public final class AirDataController extends JFrame {
                   zPlay,
                   aPlay,
                   tolerance,
-                  window);
+                  window,
+                  correctionFeed,
+                  recording);
           r.enter = enter;
           r.leave = leave;
           run = r;
-          progress.setValue(0);
+          SwingUtilities.invokeLater(() -> {
+            progress.setValue(0);
+            showTarget(Double.NaN, Double.NaN);
+          });
           try {
-            saveRunContext("running");
+            if (recording) saveRunContext("running");
             r.run();
-            saveRunContext("completed");
-            status("全点完了。ログを保存してください。");
+            if (recording) saveRunContext("completed");
+            status(recording ? "全点完了。ログを保存してください。" : "全点完了（計測記録なし）。");
           } catch (Exception ex) {
             r.cancel();
-            saveRunContext("interrupted: " + ex.getMessage());
             needsReset = true;
+            if (recording) saveRunContext("interrupted: " + ex.getMessage());
             throw ex;
           } finally {
             data.scan.mark(ScanSamples.EMPTY);
-            data.stop();
+            if (recording) data.stop();
             run = null;
           }
         });
+  }
+
+  void showTarget(double pitch, double roll) {
+    float[] flow = PanelArt.attitudeFlowAngles((float) pitch, (float) Math.IEEEremainder(roll, 360));
+    commandTarget.setText("指示値　Roll " + degrees(roll) + "　Pitch " + degrees(pitch)
+        + "　α " + degrees(flow[0]) + "　β " + degrees(flow[1]));
+  }
+
+  private static String degrees(double angle) {
+    return Double.isFinite(angle) ? String.format(Locale.ROOT, "%.2f°", angle) : "—";
   }
 
   void saveRunContext(String outcome) throws IOException {
@@ -575,6 +610,7 @@ public final class AirDataController extends JFrame {
     values.setProperty("still.window.seconds", Double.toString(window));
     values.setProperty("still.thresholds", enter + "," + leave);
     values.setProperty("backlash.deg", zPlay + "," + aPlay);
+    values.setProperty("correction.feed.per.minute", Double.toString(correctionFeed));
     values.setProperty("demo", Boolean.toString(demo));
     values.setProperty("grbl", drive.version);
     values.setProperty("timestamp", java.time.Instant.now().toString());
@@ -647,14 +683,14 @@ public final class AirDataController extends JFrame {
     play.setEnabled(
         run != null
             ? run.paused
-            : ready && sensor != null && plan != null && allOrigins() && data.pending == null);
+            : ready && sensor != null && plan != null && allOrigins());
     pause.setEnabled(run != null && !run.paused);
     stop.setEnabled(run != null);
     load.setEnabled(!busy);
     latest.setEnabled(!busy);
     settings.setEnabled(!busy);
-    record.setEnabled(sensor != null && !data.recording && data.pending == null && run == null);
-    endRecord.setEnabled(data.recording && run == null);
+    record.setEnabled(!busy && sensor != null && !data.recording && data.pending == null && run == null);
+    endRecord.setEnabled(!busy && data.recording && run == null);
     save.setEnabled(!busy && !data.recording && data.pending != null);
     Telemetry.View v = data.snapshot(from, to);
     pose.setText(
@@ -707,9 +743,10 @@ public final class AirDataController extends JFrame {
       }
     }
     String[] names = {
-      "到達許容偏差 [°]", "静定窓 [秒]", "静止開始全幅 [°]", "静止解除全幅 [°]", "Z 推定バックラッシュ [°]", "A 推定バックラッシュ [°]"
+      "到達許容偏差 [°]", "静定窓 [秒]", "静止開始全幅 [°]", "静止解除全幅 [°]", "Z 推定バックラッシュ [°]", "A 推定バックラッシュ [°]",
+      "自動試験の微調整 Feedrate [単位/min]"
     };
-    double[] values = {tolerance, window, enter, leave, zPlay, aPlay};
+    double[] values = {tolerance, window, enter, leave, zPlay, aPlay, correctionFeed};
     for (int i = 0; i < names.length; i++) {
       p.add(new JLabel(names[i]));
       JTextField t = new JTextField("" + values[i]);
@@ -735,7 +772,8 @@ public final class AirDataController extends JFrame {
           || a[10] <= 0
           || a[11] <= a[10]
           || a[12] < 0
-          || a[13] < 0) throw new IOException("静定・補正設定を確認してください。");
+          || a[13] < 0
+          || a[14] < 0.000001) throw new IOException("静定・補正設定を確認してください。");
       for (int j = 0; j < 4; j++) {
         low[j] = a[j * 2];
         high[j] = a[j * 2 + 1];
@@ -748,6 +786,8 @@ public final class AirDataController extends JFrame {
       leave = a[11];
       zPlay = a[12];
       aPlay = a[13];
+      correctionFeed = a[14];
+      prefs.putDouble("correctionFeed", correctionFeed);
       limitsReady = true;
       prefs.putBoolean("limitsReady", true);
       prefs.putBoolean("dtr", dtr.isSelected());
@@ -820,9 +860,6 @@ public final class AirDataController extends JFrame {
           }
           return;
         }
-      if (active.buttons[2].contains(x, y) && record.isEnabled()) record.doClick();
-      if (active.buttons[3].contains(x, y) && endRecord.isEnabled()) endRecord.doClick();
-      if (active.buttons[4].contains(x, y) && save.isEnabled()) save.doClick();
     } catch (Exception ex) {
       report(ex);
     }

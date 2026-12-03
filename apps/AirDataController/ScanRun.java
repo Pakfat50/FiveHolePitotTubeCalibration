@@ -15,6 +15,8 @@ final class ScanRun {
     void checkAxes(double[] axes) throws IOException;
 
     void progress(int done);
+
+    void target(double pitch, double roll);
   }
 
   final Link link;
@@ -23,6 +25,8 @@ final class ScanRun {
   final ScanPlan.Axis[] axes;
   final double tolerance;
   final long window;
+  final double correctionFeed;
+  final boolean recording;
   final double[] trim = new double[2];
   volatile boolean cancelled, paused;
   volatile long resumeTime;
@@ -54,11 +58,15 @@ final class ScanRun {
       double zPlay,
       double aPlay,
       double tol,
-      double seconds) {
+      double seconds,
+      double correctionFeed,
+      boolean recording) {
     this.link = link;
     this.data = data;
     this.plan = plan;
     tolerance = tol;
+    this.correctionFeed = correctionFeed;
+    this.recording = recording;
     window = (long) (seconds * 1e9);
     axes = new ScanPlan.Axis[] {new ScanPlan.Axis(zPlay), new ScanPlan.Axis(aPlay)};
   }
@@ -79,7 +87,7 @@ final class ScanRun {
   }
 
   void check() throws IOException {
-    if (cancelled || !data.recording) throw new IOException("運転または計測記録が停止しました。");
+    if (cancelled || (recording && !data.recording)) throw new IOException("運転または計測記録が停止しました。");
     data.scan.healthy();
     while (paused && !cancelled) {
       try {
@@ -154,7 +162,7 @@ final class ScanRun {
         + lastAxes;
   }
 
-  void move() throws Exception {
+  void move(double feed) throws Exception {
     double[] a = point.axes.clone();
     for (int j = 0; j < 2; j++) {
       a[2 + j] = axes[j].move(a[2 + j] + trim[j]);
@@ -165,7 +173,8 @@ final class ScanRun {
     String words = String.format(Locale.ROOT, "X%.6f Y%.6f Z%.6f A%.6f", a[0], a[1], a[2], a[3]);
     check();
     synchronized (this) {
-      send("G01 " + words + String.format(Locale.ROOT, " F%.6f\n", point.feed));
+      send("G01 " + words + String.format(Locale.ROOT, " F%.6f\n", feed));
+      link.target(a[2], a[3]);
       lastAxes = words.replaceAll("[XYZA]", "").replace(' ', ',');
       data.scan.mark(fields(false));
     }
@@ -209,7 +218,7 @@ final class ScanRun {
                 + plan.points.size()
                 + "　"
                 + (attempt == 0 ? "移動" : "補正 " + attempt));
-        move();
+        move(attempt == 0 ? point.feed : correctionFeed);
         double[] pose = settled();
         if (pointId == 1 && attempt == 0 && before != null) {
           for (int j = 0; j < 2; j++) {
