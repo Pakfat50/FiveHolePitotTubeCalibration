@@ -4,33 +4,89 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import javax.swing.*;
+import javax.swing.text.*;
 
 /** G-Codeと、指令値から計算した4軸の予定軌跡を並べる。 */
 final class PlanPreview extends JSplitPane {
   private final Timeline timeline = new Timeline();
+  private final JTextPane source;
+  private final JScrollPane code;
+  private int currentLine = -1;
 
-  PlanPreview(JTextArea source) {
+  PlanPreview(JTextPane source) {
     super(JSplitPane.HORIZONTAL_SPLIT);
+    this.source = source;
     source.setEditable(false);
     source.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 15));
     source.setBackground(PanelArt.BG);
     source.setForeground(PanelArt.INK);
     source.setMargin(new Insets(10, 12, 10, 12));
-    JScrollPane code = new JScrollPane(source);
-    code.setPreferredSize(new Dimension(400, 420));
+    code = new JScrollPane(source, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
+        JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+    code.setPreferredSize(new Dimension(520, 420));
     code.setMinimumSize(new Dimension(200, 0));
     code.setBorder(BorderFactory.createLineBorder(PanelArt.GRID));
     setLeftComponent(code);
     setRightComponent(timeline);
-    setResizeWeight(.4);
+    setResizeWeight(.5);
     setContinuousLayout(true);
     setBorder(null);
   }
 
   void setPlan(ScanPlan plan) {
+    resetCode();
     timeline.samples = samples(plan);
     timeline.completedPoints = 0;
     timeline.repaint();
+  }
+
+  void resetCode() {
+    currentLine = -1;
+    style(0, source.getDocument().getLength(), PanelArt.INK, PanelArt.BG);
+    source.setCaretPosition(0);
+    code.getViewport().setViewPosition(new Point());
+  }
+
+  void clearCurrentLine() {
+    if (currentLine < 0) return;
+    styleLine(currentLine, PanelArt.INK, PanelArt.BG);
+    currentLine = -1;
+  }
+
+  void showLine(int line, boolean complete) {
+    if (complete) {
+      styleLine(line, new Color(112, 121, 130), PanelArt.BG);
+      currentLine = -1;
+      return;
+    }
+    clearCurrentLine();
+    currentLine = line;
+    styleLine(line, PanelArt.INK, new Color(255, 229, 125));
+    try {
+      var bounds = source.modelToView2D(source.getDocument().getDefaultRootElement()
+          .getElement(line).getStartOffset());
+      if (bounds != null) {
+        JViewport view = code.getViewport();
+        int height = view.getExtentSize().height;
+        int y = (int) Math.round(bounds.getCenterY() - height / 2.0);
+        view.setViewPosition(new Point(0, Math.max(0, Math.min(y, source.getHeight() - height))));
+      }
+    } catch (BadLocationException ex) {
+      throw new IllegalStateException(ex);
+    }
+  }
+
+  private void styleLine(int line, Color foreground, Color background) {
+    Element row = source.getDocument().getDefaultRootElement().getElement(line);
+    int start = row.getStartOffset(), end = Math.min(source.getDocument().getLength(), row.getEndOffset());
+    style(start, end - start, foreground, background);
+  }
+
+  private void style(int start, int length, Color foreground, Color background) {
+    SimpleAttributeSet attributes = new SimpleAttributeSet();
+    StyleConstants.setForeground(attributes, foreground);
+    StyleConstants.setBackground(attributes, background);
+    source.getStyledDocument().setCharacterAttributes(start, length, attributes, false);
   }
 
   void setCompletedPoints(int done) {
@@ -76,7 +132,7 @@ final class PlanPreview extends JSplitPane {
     Timeline() {
       setBackground(PanelArt.BG);
       setBorder(BorderFactory.createLineBorder(PanelArt.GRID));
-      setPreferredSize(new Dimension(660, 420));
+      setPreferredSize(new Dimension(520, 420));
       setMinimumSize(new Dimension(320, 0));
       setToolTipText("G-Codeの送りと保持時間から算出。加減速、静定待ち、微調整は含みません。");
     }

@@ -17,6 +17,7 @@ final class ScanPlan {
     }
   }
 
+  final List<Integer> sourceLines = new ArrayList<>();
   final List<String> init = new ArrayList<>();
   final List<Point> points = new ArrayList<>();
   final double[] low = {-Double.MAX_VALUE, -Double.MAX_VALUE};
@@ -31,10 +32,16 @@ final class ScanPlan {
   }
 
   static ScanPlan read(Path file) throws IOException {
+    return readText(Files.readString(file, StandardCharsets.UTF_8));
+  }
+
+  static ScanPlan readText(String source) throws IOException {
     ScanPlan p = new ScanPlan();
     List<String> lines = new ArrayList<>();
     boolean limits = false;
-    for (String raw : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+    int sourceLine = -1;
+    for (String raw : source.split("\\R", -1)) {
+      sourceLine++;
       String s = raw.trim();
       if (s.startsWith("; CAM_LIMITS ")) {
         String[] f = s.split("\\s+");
@@ -47,7 +54,10 @@ final class ScanPlan {
         limits = true;
       }
       s = s.split(";", 2)[0].replaceAll("\\([^()]*\\)", "").trim();
-      if (!s.isEmpty()) lines.add(s.replaceAll("\\s+", " ").toUpperCase(Locale.ROOT));
+      if (!s.isEmpty()) {
+        lines.add(s.replaceAll("\\s+", " ").toUpperCase(Locale.ROOT));
+        p.sourceLines.add(sourceLine);
+      }
     }
     int start = Collections.lastIndexOfSubList(lines, Arrays.asList("G21", "G90", "G94"));
     if (start < 0 || start + 3 == lines.size() || (lines.size() - start - 3) % 2 != 0)

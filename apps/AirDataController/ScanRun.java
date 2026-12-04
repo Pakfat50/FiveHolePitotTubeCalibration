@@ -16,6 +16,8 @@ final class ScanRun {
 
     void progress(int done);
 
+    default void sourceLine(int line, boolean complete) {}
+
     void target(double pitch, double roll);
   }
 
@@ -197,7 +199,12 @@ final class ScanRun {
     syncClock();
     send("?");
     waitReply(true);
-    for (String line : plan.init) command(line);
+    for (int i = 0; i < plan.init.size(); i++) {
+      int line = i == 0 ? -1 : plan.sourceLines.get(i - 1);
+      if (line >= 0) link.sourceLine(line, false);
+      command(plan.init.get(i));
+      if (line >= 0) link.sourceLine(line, true);
+    }
     command("G4 P0.01");
     for (ScanPlan.Point p : plan.points) {
       Arrays.fill(trim, 0);
@@ -210,6 +217,8 @@ final class ScanRun {
         ScanSamples.Sample sample = data.scan.recent.peekLast();
         if (sample != null) before = new double[] {sample.pitch, sample.roll};
       }
+      int moveLine = plan.sourceLines.get(plan.init.size() - 1 + (pointId - 1) * 2);
+      link.sourceLine(moveLine, false);
       for (int attempt = 0; ; attempt++) {
         link.status(
             "較正点 "
@@ -234,6 +243,9 @@ final class ScanRun {
         if (attempt == 2) throw new IOException("較正点 " + pointId + " は補正2回で未達です。");
         for (int j = 0; j < 2; j++) if (Math.abs(e[j]) > tolerance) trim[j] += e[j];
       }
+      link.sourceLine(moveLine, true);
+      int holdLine = plan.sourceLines.get(plan.init.size() + (pointId - 1) * 2);
+      link.sourceLine(holdLine, false);
       long since = System.nanoTime();
       data.scan.gate(since, window, enter, leave, tolerance, p.axes[2], p.axes[3]);
       while (data.scan.qualified() == 0) {
@@ -262,6 +274,7 @@ final class ScanRun {
         Thread.sleep(10);
       }
       data.scan.mark(fields(false));
+      link.sourceLine(holdLine, true);
       link.progress(pointId);
     }
     // 最終保持窓の末尾まで、RP時計上で計測が追いついてからログを閉じる。

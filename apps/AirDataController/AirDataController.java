@@ -48,7 +48,7 @@ public final class AirDataController extends JFrame {
   final JComboBox<?>[] steps = new JComboBox<?>[4];
   final JTextField[] feeds = new JTextField[4];
   final JTextField planName = new JTextField("未読込", 1);
-  final JTextArea planText = new JTextArea();
+  final JTextPane planText = new JTextPane();
   final PlanPreview planPreview = new PlanPreview(planText);
   final JProgressBar progress = new JProgressBar();
   private final JLabel[] planSummary = {
@@ -677,15 +677,15 @@ public final class AirDataController extends JFrame {
   void readPlan(Path path) {
     if (run != null) return;
     try {
-      ScanPlan p = ScanPlan.read(path);
+      String source = Files.readString(path).replace("\r\n", "\n").replace('\r', '\n');
+      ScanPlan p = ScanPlan.readText(source);
       for (ScanPlan.Point pt : p.points) check(pt.axes);
-      String source = Files.readString(path);
       plan = p;
       planPath = path;
       planName.setText(path.getFileName().toString());
       planName.setCaretPosition(0);
       planName.setToolTipText(path.toAbsolutePath().toString());
-      planText.setText(path + "\n\n" + source);
+      planText.setText(source);
       planText.setCaretPosition(0);
       planPreview.setPlan(p);
       updatePlanSummary(source, p);
@@ -746,6 +746,10 @@ public final class AirDataController extends JFrame {
                       SwingUtilities.invokeLater(() -> showTarget(pitch, roll));
                     }
 
+                    public void sourceLine(int line, boolean complete) {
+                      SwingUtilities.invokeLater(() -> planPreview.showLine(line, complete));
+                    }
+
                     public void progress(int n) {
                       SwingUtilities.invokeLater(() -> progress.setValue(n));
                     }
@@ -763,6 +767,7 @@ public final class AirDataController extends JFrame {
           run = r;
           SwingUtilities.invokeLater(() -> {
             progress.setValue(0);
+            planPreview.resetCode();
             showTarget(Double.NaN, Double.NaN);
           });
           try {
@@ -778,6 +783,7 @@ public final class AirDataController extends JFrame {
           } finally {
             data.scan.mark(ScanSamples.EMPTY);
             if (recording) data.stop();
+            SwingUtilities.invokeLater(planPreview::clearCurrentLine);
             run = null;
           }
         });
@@ -797,7 +803,7 @@ public final class AirDataController extends JFrame {
     Properties values = new Properties();
     values.setProperty("application", "AirDataController 1.0");
     values.setProperty("outcome", outcome);
-    values.setProperty("gcode", planText.getText());
+    values.setProperty("gcode", planPath + "\n\n" + planText.getText());
     values.setProperty("limits.low", Arrays.toString(low));
     values.setProperty("limits.high", Arrays.toString(high));
     values.setProperty("origin.confirmed", Arrays.toString(origins));
