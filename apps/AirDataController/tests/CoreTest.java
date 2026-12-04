@@ -14,9 +14,9 @@ public class CoreTest {
     plan.points.add(new ScanPlan.Point(second, 60, 1));
     var timeline = PlanPreview.samples(plan);
     require(timeline.get(0).time() == 0 && timeline.get(0).axes() == first, "第1点到達から表示");
-    require(timeline.get(2).time() == 2 && timeline.get(2).point() == 1, "第1点の保持完了");
-    require(timeline.get(3).time() == 7 && timeline.get(3).axes() == second, "送りから移動時間を算出");
-    require(timeline.get(4).time() == 8 && timeline.get(4).point() == 2, "第2点の保持完了");
+    require(timeline.get(1).time() == 2 && timeline.get(1).point() == 1, "第1点の保持完了");
+    require(timeline.get(2).time() == 3 && timeline.get(2).axes() == second, "点間移動は一律1秒");
+    require(timeline.get(3).time() == 4 && timeline.get(3).point() == 2, "第2点の保持完了");
   }
 
   public static void main(String[] args) throws Exception {

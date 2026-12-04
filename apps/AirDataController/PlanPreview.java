@@ -117,21 +117,13 @@ final class PlanPreview extends JSplitPane {
     if (plan.points.isEmpty()) return List.of();
     List<Sample> samples = new ArrayList<>();
     double time = 0;
-    double[] previous = plan.points.get(0).axes;
-    samples.add(new Sample(time, previous, 1));
     for (int index = 0; index < plan.points.size(); index++) {
       ScanPlan.Point point = plan.points.get(index);
-      double distance = 0;
-      for (int axis = 0; axis < 4; axis++)
-        distance = Math.hypot(distance, point.axes[axis] - previous[axis]);
-      // 4軸の指令値の合成距離とG94の送りから、加減速を除いた時間を見積もる。
-      time += distance / point.feed * 60;
-      if (!Double.isFinite(time)) return List.of();
+      if (index > 0) time += 1;  // 点間移動は表示上、一律1秒として扱う。
       samples.add(new Sample(time, point.axes, index + 1));
       time += point.hold;
       if (!Double.isFinite(time)) return List.of();
       if (point.hold > 0) samples.add(new Sample(time, point.axes, index + 1));
-      previous = point.axes;
     }
     return samples;
   }
@@ -140,7 +132,6 @@ final class PlanPreview extends JSplitPane {
     private static final String[] LABELS = {"ロール (A) [°]", "ピッチ (Z) [°]", "X [mm]", "Y [mm]"};
     private static final int[] AXES = {3, 2, 0, 1};
     private static final Color PLANNED = new Color(136, 153, 165);
-    private static final String TIME_LABEL = "経過時間 [s]（第1点到達から・概算）";
     private List<Sample> samples = List.of();
     private int completedPoints;
 
@@ -149,7 +140,7 @@ final class PlanPreview extends JSplitPane {
       setBorder(BorderFactory.createLineBorder(PanelArt.GRID));
       setPreferredSize(new Dimension(520, 420));
       setMinimumSize(new Dimension(320, 0));
-      setToolTipText("G-Codeの送りと保持時間から算出。加減速、静定待ち、微調整は含みません。");
+      setToolTipText("左から順に各較正点の移動と保持を表示します。");
     }
 
     @Override protected void paintComponent(Graphics graphics) {
@@ -169,7 +160,7 @@ final class PlanPreview extends JSplitPane {
         legend(g, getWidth() - 138, "完了", PanelArt.ACCENT);
         legend(g, getWidth() - 73, "未完了", PLANNED);
         int left = 73, right = getWidth() - 18;
-        int rowHeight = (getHeight() - 72) / 4;
+        int rowHeight = (getHeight() - 39) / 4;
         if (rowHeight < 25 || right <= left) return;
         double total = samples.get(samples.size() - 1).time();
         if (total == 0) total = 1;
@@ -178,16 +169,6 @@ final class PlanPreview extends JSplitPane {
           int top = 31 + row * rowHeight;
           drawAxis(g, row, left, right, top, top + rowHeight - 2, total, ticks);
         }
-        g.setColor(PanelArt.MUTED);
-        int bottom = 31 + AXES.length * rowHeight;
-        for (int tick = 0; tick <= ticks; tick++) {
-          int x = left + (right - left) * tick / ticks;
-          String value = number(total * ((double) tick / ticks));
-          int offset = g.getFontMetrics().stringWidth(value) / 2;
-          g.drawString(value, Math.min(x - offset, getWidth() - 2 * offset - 4), bottom + 13);
-        }
-        g.drawString(TIME_LABEL,
-            (left + right - g.getFontMetrics().stringWidth(TIME_LABEL)) / 2, bottom + 32);
       } finally {
         g.dispose();
       }
