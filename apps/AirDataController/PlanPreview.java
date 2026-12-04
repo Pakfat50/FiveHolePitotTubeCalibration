@@ -12,6 +12,7 @@ final class PlanPreview extends JSplitPane {
   private final JTextPane source;
   private final JScrollPane code;
   private int currentLine = -1;
+  private int completedOffset;
 
   PlanPreview(JTextPane source) {
     super(JSplitPane.HORIZONTAL_SPLIT);
@@ -42,6 +43,7 @@ final class PlanPreview extends JSplitPane {
 
   void resetCode() {
     currentLine = -1;
+    completedOffset = 0;
     style(0, source.getDocument().getLength(), PanelArt.INK, PanelArt.BG);
     source.setCaretPosition(0);
     code.getViewport().setViewPosition(new Point());
@@ -54,12 +56,14 @@ final class PlanPreview extends JSplitPane {
   }
 
   void showLine(int line, boolean complete) {
+    Element row = source.getDocument().getDefaultRootElement().getElement(line);
     if (complete) {
-      styleLine(line, new Color(112, 121, 130), PanelArt.BG);
+      grayThrough(Math.min(row.getEndOffset(), source.getDocument().getLength()));
       currentLine = -1;
       return;
     }
     clearCurrentLine();
+    grayThrough(row.getStartOffset());
     currentLine = line;
     styleLine(line, PanelArt.INK, new Color(255, 229, 125));
     try {
@@ -74,6 +78,17 @@ final class PlanPreview extends JSplitPane {
     } catch (BadLocationException ex) {
       throw new IllegalStateException(ex);
     }
+  }
+
+  void finishCode() {
+    clearCurrentLine();
+    grayThrough(source.getDocument().getLength());
+  }
+
+  private void grayThrough(int offset) {
+    if (offset <= completedOffset) return;
+    style(completedOffset, offset - completedOffset, new Color(112, 121, 130), PanelArt.BG);
+    completedOffset = offset;
   }
 
   private void styleLine(int line, Color foreground, Color background) {

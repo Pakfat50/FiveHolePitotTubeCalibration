@@ -773,6 +773,7 @@ public final class AirDataController extends JFrame {
           try {
             if (recording) saveRunContext("running");
             r.run();
+            SwingUtilities.invokeLater(planPreview::finishCode);
             if (recording) saveRunContext("completed");
             status(recording ? "全点完了。ログを保存してください。" : "全点完了（計測記録なし）。");
           } catch (Exception ex) {
