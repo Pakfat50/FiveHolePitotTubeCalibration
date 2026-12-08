@@ -143,12 +143,26 @@ public class Smoke {
     app.data.start();
     ui(() -> app.startRun(true));
     waitFor(() -> app.run != null && app.progress.getValue() == 1);
-    app.fault("模擬走査エラー");
+    ui(() -> app.high[2] = 0.5);  // 実測Zが上限を超えた状態を再現する。
     waitFor(() -> !app.busy && app.save.isEnabled() && app.unlock.isEnabled());
     if (app.run != null || app.progress.getValue() != 0 || app.allOrigins()
         || app.data.recording || !app.load.isEnabled() || app.play.isEnabled())
       throw new AssertionError("異常時に中止・初期表示・ログ保存へ復帰");
     app.data.saveNew(Path.of(args[0], "interrupted.csv"));
+    ui(() -> {
+      app.high[2] = 20;
+      app.readPlan(plan);
+      app.unlock.doClick();
+    });
+    waitFor(() -> !app.busy && app.zero[0].isEnabled());
+    for (int j = 0; j < 4; j++) {
+      final int axis = j;
+      ui(() -> app.register(axis));
+      waitFor(() -> !app.busy);
+    }
+    ui(() -> app.startRun(false));
+    waitFor(() -> !app.busy);
+    if (app.progress.getValue() != 2) throw new AssertionError("リミット中止後の新規走査");
     ui(
         () -> {
           app.resetDrive();

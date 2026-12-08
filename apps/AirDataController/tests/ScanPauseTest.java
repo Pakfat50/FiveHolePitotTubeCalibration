@@ -2,7 +2,7 @@ import java.io.IOException;
 import java.util.*;
 import java.util.concurrent.*;
 
-/** リミット前の未送信行と受理済みの行の両方で停止・再開を確認する。 */
+/** リミット前の未送信行と受理済みの行の両方で中止を確認する。 */
 public class ScanPauseTest implements ScanRun.Link {
   final List<String> sent = new CopyOnWriteArrayList<>();
   final Queue<String> replies = new ConcurrentLinkedQueue<>();
@@ -37,27 +37,22 @@ public class ScanPauseTest implements ScanRun.Link {
     run.point = new ScanPlan.Point(new double[4], 60, 1);
     blockedMove = !afterSend;
     tripAfterSend = afterSend;
-    var executor = Executors.newSingleThreadExecutor();
     try {
-      var work = executor.submit(() -> { run.move(60); return null; });
-      long end = System.nanoTime() + 2_000_000_000L;
-      while (!run.paused && System.nanoTime() < end) Thread.sleep(1);
-      if (!run.paused || !sent.contains("!")) throw new AssertionError(sent);
-      run.pause(false);
-      if (!run.paused || sent.contains("~")) throw new AssertionError("逸脱中に再開");
-      blockedMove = outside = false;
-      Thread.sleep(20);
-      if (!run.paused || work.isDone()) throw new AssertionError("自動再開");
-      run.pause(false);
-      work.get(2, TimeUnit.SECONDS);
-      if (sent.stream().filter(s -> s.startsWith("G01")).count() != 1
-          || !sent.contains("~") || run.pointId != 3 || !data.recording) throw new AssertionError(sent);
-    } finally { run.cancel(); executor.shutdownNow(); }
+      run.move(60);
+      throw new AssertionError("範囲外で走査が続行");
+    } catch (ScanRun.SoftLimit expected) {
+      if (!run.cancelled || run.faultMessage == null || !sent.contains("!"))
+        throw new AssertionError("停止要求なし");
+    }
+    run.pause(false);
+    if (sent.contains("~") || sent.stream().filter(s -> s.startsWith("G01")).count()
+        != (afterSend ? 1 : 0)) throw new AssertionError(sent);
+
   }
 
   public static void main(String[] args) throws Exception {
     new ScanPauseTest().exercise(false);
     new ScanPauseTest().exercise(true);
-    System.out.println("PASS 未送信行・送信済み行のリミット一時停止、再生時の再検査、重複送信防止");
+    System.out.println("PASS XY指令超過・ZA実測超過で中止、旧走査の再開禁止");
   }
 }

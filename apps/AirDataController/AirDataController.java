@@ -793,7 +793,10 @@ public final class AirDataController extends JFrame {
                     }
 
                     public void checkMeasuredLimits() throws IOException {
-                      AirDataController.this.checkMeasuredLimits(plan, measuredAngles());
+                      double[] pose = measuredAngles();
+                      double[] position = drive.coords();
+                      check(new double[] {position[0], position[1], pose[0], pose[1]});
+                      AirDataController.this.checkMeasuredLimits(plan, pose);
                     }
 
                     public String externalHold(long resumeTime) {

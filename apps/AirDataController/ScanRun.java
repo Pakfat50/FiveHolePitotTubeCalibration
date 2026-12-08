@@ -52,10 +52,13 @@ final class ScanRun {
     if (cancelled || paused == value) return;
     if (!value) {
       try {
-        link.checkResume(pausedAt);
         data.scan.healthy();
         link.checkMeasuredLimits();
         if (pendingMove != null) link.checkAxes(pendingMove);
+        link.checkResume(pausedAt);
+      } catch (SoftLimit limit) {
+        stopAtLimit(limit);
+        return;
       } catch (IOException ex) {
         link.status("一時停止中　" + ex.getMessage());
         return;
@@ -105,9 +108,15 @@ final class ScanRun {
     axes = new ScanPlan.Axis[] {new ScanPlan.Axis(zPlay), new ScanPlan.Axis(aPlay)};
   }
 
+  private void stopAtLimit(SoftLimit limit) {
+    faultMessage = limit.getMessage();
+    cancel();
+  }
+
   synchronized void cancel() {
     if (cancelled) return;
     cancelled = true;
+    notifyAll();
     data.scan.mark(ScanSamples.EMPTY);
     try {
       link.write("!");
@@ -126,21 +135,18 @@ final class ScanRun {
       if (cancelled || (recording && !data.recording))
         throw new IOException("運転または計測記録が停止しました。");
       data.scan.healthy();
+      try {
+        link.checkMeasuredLimits();
+        if (pendingMove != null) link.checkAxes(pendingMove);
+      } catch (SoftLimit limit) {
+        stopAtLimit(limit);
+        throw limit;
+      }
       if (!paused) {
         String external = link.externalHold(resumeTime);
-        if (external != null) {
-          setPaused(true);
-          link.status("GRBL一時停止　" + external + "　状態を確認して▶で再開");
-          continue;
-        }
-        try {
-          link.checkMeasuredLimits();
-          if (pendingMove != null) link.checkAxes(pendingMove);
-          return;
-        } catch (SoftLimit limit) {
-          pause(true);
-          link.status("一時停止　" + limit.getMessage() + "　範囲を確認して▶で再開");
-        }
+        if (external == null) return;
+        setPaused(true);
+        link.status("GRBL一時停止　" + external + "　状態を確認して▶で再開");
       }
       try {
         wait(50);
