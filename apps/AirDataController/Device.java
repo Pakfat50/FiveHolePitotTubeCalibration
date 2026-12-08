@@ -46,6 +46,7 @@ final class Device implements AutoCloseable {
       if ((drive && (vid == 0x239a || vid == 0x2e8a))
           || (!drive && (vid == 0x2341 || vid == 0x2a03)))
         throw new IOException("USB識別情報と選択した機器が一致しません。");
+      port.setFlowControl(SerialPort.FLOW_CONTROL_DISABLED);
       port.setComPortParameters(115200, 8, SerialPort.ONE_STOP_BIT, SerialPort.NO_PARITY);
       port.setComPortTimeouts(SerialPort.TIMEOUT_READ_SEMI_BLOCKING, 100, 1000);
       if (!drive && dtr) port.setDTR();
@@ -175,8 +176,8 @@ final class Device implements AutoCloseable {
           if (n < 0) throw new IOException("COM切断");
           for (int i = 0; i < n; i++) {
             char c = (char) (b[i] & 255);
-            if (c == '\n') {
-              line(row.toString());
+            if (c == '\n' || (drive && c == '\r')) {
+              if (!drive || row.length() > 0) line(row.toString());
               row.setLength(0);
             } else if (c != '\r' && row.length() < 8192) row.append(c);
           }
@@ -241,13 +242,16 @@ final class Device implements AutoCloseable {
     long until = System.nanoTime() + (drive ? 15 : 7) * 1_000_000_000L;
     boolean receivedVersion = false, requestedSettings = false, settingsDone = false;
     String units = "";
+    int versionRequests = 0, settingsRequests = 0, statusRequests = 0;
+    long nextVersionRequest = Long.MAX_VALUE;
     while (System.nanoTime() < until && live) {
       if (drive) {
         String s;
         while ((s = replies.poll()) != null) {
           if (s.startsWith("Grbl")) {
             receivedVersion = requestedSettings = settingsDone = false;
-            write("$I\n");
+            versionRequests = settingsRequests = statusRequests = 0;
+            nextVersionRequest = System.nanoTime() + 500_000_000L;
             units = "";
           }
           if (s.startsWith("[VER:")) receivedVersion = true;
@@ -255,7 +259,8 @@ final class Device implements AutoCloseable {
           if (requestedSettings && s.startsWith("$13=")) units = s;
           if (s.equals("ok") && receivedVersion) {
             if (!requestedSettings) {
-              write("$$\n");
+              write("$$\r");
+              settingsRequests++;
               requestedSettings = true;
             } else if (!units.isEmpty()) settingsDone = true;
           }
@@ -266,7 +271,17 @@ final class Device implements AutoCloseable {
           identified = true;
           return;
         }
-        write("?");
+        // 起動処理中に初回の照会が失われた場合だけ、読み取り専用の$Iを再送する。
+        // Megaのブートローダーや設定一覧の送信中には状態照会を重ねない。
+        if (!receivedVersion && versionRequests < 3 && System.nanoTime() >= nextVersionRequest) {
+          write("$I\r");
+          versionRequests++;
+          nextVersionRequest = System.nanoTime() + 2_000_000_000L;
+        }
+        if (settingsDone) {
+          write("?");
+          statusRequests++;
+        }
       } else {
         write("I");
         if (identified && data.received > 0) return;
@@ -279,6 +294,7 @@ final class Device implements AutoCloseable {
         + "、$I=" + (version.isEmpty() ? "未受信" : version)
         + "、設定=" + (units.isEmpty() ? "$13未受信" : units) + (settingsDone ? " (ok)" : " (未完了)")
         + "、座標=" + reportedWidth + "軸 " + axisReport + (coordinateValid ? " 確認済" : " 作業座標未確認")
+        + "、送信回数 $I=" + versionRequests + "/$$=" + settingsRequests + "/?=" + statusRequests
         + "、最終受信=" + (last.isEmpty() ? "なし" : last.substring(0, Math.min(160, last.length())))
         + (readError.isEmpty() ? "" : "、受信エラー=" + readError));
   }
