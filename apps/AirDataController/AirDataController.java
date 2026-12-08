@@ -566,21 +566,25 @@ public final class AirDataController extends JFrame {
           data.scan.requestClock(System.nanoTime());
           sensor.write("?");
           Thread.sleep(150);
-          for (int i = 0; i < 3; i++) {
+          long since = System.nanoTime();
+          int moves = 0;
+          while (System.nanoTime() - since < 10_000_000_000L) {
             data.scan.healthy();
             double[] p =
-                data.scan.stable(System.nanoTime() - 1_000_000_000L, (long) (window * 1e9), enter);
+                data.scan.stable(since, (long) (window * 1e9), enter);
             if (p == null) {
-              Thread.sleep(500);
+              Thread.sleep(50);
               continue;
             }
             double e = axis == 2 ? -p[0] : ScanPlan.angleError(0, p[1]);
+            if (Math.abs(e) > 30) throw new IOException("実測0°合わせは±30°以内から行ってください。");
             if (Math.abs(e) <= tolerance) return;
-            if (Math.abs(e) > 5) throw new IOException("実測0°合わせは5°以内から行ってください。");
+            if (moves == 3) break;
             double[] a = drive.coords();
             a[axis] += e;
             move(a, 30);
-            Thread.sleep(500);
+            moves++;
+            since = System.nanoTime();
           }
           throw new IOException("実測0°合わせ未達。姿勢を確認してください。");
         });
@@ -775,7 +779,8 @@ public final class AirDataController extends JFrame {
             r.run();
             SwingUtilities.invokeLater(planPreview::finishCode);
             if (recording) saveRunContext("completed");
-            status(recording ? "全点完了。ログを保存してください。" : "全点完了（計測記録なし）。");
+            String result = r.skipped.isEmpty() ? "全点完了" : "走査終了（" + r.skipped.size() + "点スキップ）";
+            status(result + (recording ? "。ログを保存してください。" : "（計測記録なし）。"));
           } catch (Exception ex) {
             r.cancel();
             needsReset = true;
@@ -804,6 +809,7 @@ public final class AirDataController extends JFrame {
     Properties values = new Properties();
     values.setProperty("application", "AirDataController 1.0");
     values.setProperty("outcome", outcome);
+    run.skipped.forEach((id, reason) -> values.setProperty("skipped.point." + id, reason));
     values.setProperty("gcode", planPath + "\n\n" + planText.getText());
     values.setProperty("limits.low", Arrays.toString(low));
     values.setProperty("limits.high", Arrays.toString(high));

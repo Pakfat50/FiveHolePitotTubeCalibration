@@ -122,7 +122,9 @@ final class ScanSamples {
     if (gateStart > 0 && time >= gateStart) {
       double[] pose = stable(gateStart, gateWidth, still ? Math.nextDown(leave) : enter);
       still = pose != null;
-      if (!ambiguous
+      // 保持ONを記録するイベント自体で、すでに成立した静止判定を解除しない。
+      // 境界時刻のサンプルは下の戻り値で引き続きログ採用から除外する。
+      if ((!ambiguous || qualified != 0)
           && still
           && Math.abs(targetZ - pose[0]) <= error
           && Math.abs(ScanPlan.angleError(targetA, pose[1])) <= error) {

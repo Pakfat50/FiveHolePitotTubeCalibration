@@ -21,6 +21,8 @@ final class ScanRun {
     void target(double pitch, double roll);
   }
 
+  static final int MAX_RETRIES = 10;
+  final Map<Integer, String> skipped = new LinkedHashMap<>();
   final Link link;
   final Telemetry data;
   final ScanPlan plan;
@@ -186,13 +188,51 @@ final class ScanRun {
 
   double[] settled() throws Exception {
     long since = System.nanoTime() + 100_000_000L;
-    while (System.nanoTime() - since < 10_000_000_000L) {
+    while (System.nanoTime() - Math.max(since, resumeTime) < 10_000_000_000L) {
       check();
       double[] pose = data.scan.stable(Math.max(since, resumeTime), window, enter);
       if (pose != null) return pose;
       Thread.sleep(10);
     }
-    throw new IOException("姿勢が静定しません。");
+    return null;
+  }
+
+  /** 一時停止からの再開時は、連続10サンプルと保持時間を最初から確認する。 */
+  String hold() throws Exception {
+    long since = System.nanoTime();
+    data.scan.gate(since, window, enter, leave, tolerance, point.axes[2], point.axes[3]);
+    long start = 0, qualification = 0;
+    while (true) {
+      check();
+      synchronized (this) {
+        if (cancelled) throw new IOException("中断");
+        if (!paused) {
+          synchronized (data.scan) {
+            if (resumeTime > since) {
+              since = resumeTime;
+              start = 0;
+            }
+            long current = data.scan.qualified();
+            if (start == 0 && current > since) {
+              start = System.nanoTime();
+              qualification = current;
+              data.scan.mark(fields(true));
+              link.status("較正点 " + pointId + "/" + plan.points.size() + "　静定保持");
+            } else if (start != 0 && current != qualification) {
+              data.scan.mark(fields(false));
+              return "保持中に静止・到達条件を逸脱";
+            } else if (start == 0 && System.nanoTime() - since > 10_000_000_000L) {
+              return "保持条件未成立";
+            }
+            if (start != 0 && (data.scan.lastSample - start) * 1e-9 >= point.hold) {
+              data.scan.mark(fields(false));
+              return null;
+            }
+          }
+        }
+      }
+      Thread.sleep(10);
+    }
   }
 
   void run() throws Exception {
@@ -218,60 +258,47 @@ final class ScanRun {
         if (sample != null) before = new double[] {sample.pitch, sample.roll};
       }
       int moveLine = plan.sourceLines.get(plan.init.size() - 1 + (pointId - 1) * 2);
-      link.sourceLine(moveLine, false);
-      for (int attempt = 0; ; attempt++) {
-        link.status(
-            "較正点 "
-                + pointId
-                + "/"
-                + plan.points.size()
-                + "　"
-                + (attempt == 0 ? "移動" : "補正 " + attempt));
-        move(attempt == 0 ? point.feed : correctionFeed);
-        double[] pose = settled();
-        if (pointId == 1 && attempt == 0 && before != null) {
-          for (int j = 0; j < 2; j++) {
-            double delta = ScanPlan.angleError(pose[j], before[j]);
-            // ロールの多回転変位はBNOだけでは識別できないため方向未確定とする。
-            if (Math.abs(delta) > tolerance
-                && (j == 0 || Math.abs(point.axes[3] - before[j]) < 180))
-              axes[j].direction = delta > 0 ? 1 : -1;
-          }
-        }
-        double[] e = {point.axes[2] - pose[0], ScanPlan.angleError(point.axes[3], pose[1])};
-        if (Math.abs(e[0]) <= tolerance && Math.abs(e[1]) <= tolerance) break;
-        if (attempt == 2) throw new IOException("較正点 " + pointId + " は補正2回で未達です。");
-        for (int j = 0; j < 2; j++) if (Math.abs(e[j]) > tolerance) trim[j] += e[j];
-      }
-      link.sourceLine(moveLine, true);
       int holdLine = plan.sourceLines.get(plan.init.size() + (pointId - 1) * 2);
-      link.sourceLine(holdLine, false);
-      long since = System.nanoTime();
-      data.scan.gate(since, window, enter, leave, tolerance, p.axes[2], p.axes[3]);
-      while (data.scan.qualified() == 0) {
-        check();
-        if (System.nanoTime() - Math.max(since, resumeTime) > 10_000_000_000L)
-          throw new IOException("保持条件未成立");
-        Thread.sleep(3);
-      }
-      synchronized (this) {
-        check();
-        data.scan.mark(fields(true));
-      }
-      link.status("較正点 " + pointId + "/" + plan.points.size() + "　静定保持");
-      long start = System.nanoTime();
-      while (true) {
-        check();
-        synchronized (data.scan) {
-          if (resumeTime >= start) {
-            if (data.scan.qualified() <= resumeTime) continue;
-            start = System.nanoTime();
-            data.scan.mark(fields(true));
-          }
-          if (data.scan.qualified() == 0) throw new IOException("保持条件逸脱");
-          if ((data.scan.lastSample - start) * 1e-9 >= point.hold) break;
+      boolean moveNeeded = true;
+      for (int attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+        link.status("較正点 " + pointId + "/" + plan.points.size() + "　"
+            + (attempt == 0 ? "移動" : "再試行 " + attempt + "/" + MAX_RETRIES));
+        if (moveNeeded) {
+          link.sourceLine(moveLine, false);
+          move(attempt == 0 ? point.feed : correctionFeed);
         }
-        Thread.sleep(10);
+        moveNeeded = false;
+        double[] pose = settled();
+        String reason = "姿勢未静定";
+        if (pose != null) {
+          if (pointId == 1 && attempt == 0 && before != null) {
+            for (int j = 0; j < 2; j++) {
+              double delta = ScanPlan.angleError(pose[j], before[j]);
+              if (Math.abs(delta) > tolerance
+                  && (j == 0 || Math.abs(point.axes[3] - before[j]) < 180))
+                axes[j].direction = delta > 0 ? 1 : -1;
+            }
+          }
+          double[] e = {point.axes[2] - pose[0], ScanPlan.angleError(point.axes[3], pose[1])};
+          for (int j = 0; j < 2; j++) {
+            if (Math.abs(e[j]) > tolerance) {
+              trim[j] += e[j];
+              moveNeeded = true;
+            }
+          }
+          if (moveNeeded) {
+            reason = String.format(Locale.ROOT, "姿勢未達（Z偏差 %.3f°、A偏差 %.3f°）", e[0], e[1]);
+          } else {
+            link.sourceLine(moveLine, true);
+            link.sourceLine(holdLine, false);
+            reason = hold();
+            if (reason == null) break;
+          }
+        }
+        if (attempt == MAX_RETRIES) {
+          skipped.put(pointId, reason);
+          link.status("較正点 " + pointId + " をスキップ：" + reason);
+        }
       }
       data.scan.mark(fields(false));
       link.sourceLine(holdLine, true);
