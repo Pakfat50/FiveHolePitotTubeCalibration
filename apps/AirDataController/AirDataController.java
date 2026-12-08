@@ -1164,12 +1164,25 @@ public final class AirDataController extends JFrame {
     fields.add(serial);
     fields.add(new JLabel("基準動圧 [Pa]"));
     fields.add(pressure);
-    Object[] options = {"較正用に保存", "保存先を指定", "キャンセル"};
+    Object[] options = {"較正用に保存", "保存先を指定", "データ破棄", "キャンセル"};
     while (true) {
       int choice = JOptionPane.showOptionDialog(this, fields, "計測ログの保存",
           JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, options, options[0]);
       if (choice == 1) {
         saveLogToChosenPath();
+        return;
+      }
+      if (choice == 2) {
+        Object[] confirm = {"キャンセル", "破棄する"};
+        int answer = JOptionPane.showOptionDialog(this,
+            "未保存の計測ログ（" + data.written + "行）を破棄しますか？",
+            "計測ログの破棄", JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE,
+            null, confirm, confirm[0]);
+        if (answer != 1) continue;
+        task(() -> {
+          data.discard();
+          status("未保存ログを破棄しました。");
+        });
         return;
       }
       if (choice != 0) return;

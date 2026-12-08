@@ -190,7 +190,7 @@ public class Telemetry {
   }
 
   public synchronized void start(boolean scanLog) throws IOException {
-    if (pending != null) throw new IOException("先に現在のログを保存してください。");
+    if (pending != null) throw new IOException("先に現在のログを保存または破棄してください。");
     this.scanLog = scanLog;
     Path directory = Paths.get(System.getProperty("user.home"), ".fivehole-calibration", "unsaved");
     Files.createDirectories(directory);
@@ -256,6 +256,15 @@ public class Telemetry {
       error = "記録エラー: " + ex.getMessage();
     }
     writer = null;
+  }
+
+  /** 計測停止後に、現在の一時CSVと付随する走査情報だけを削除する。 */
+  public synchronized void discard() throws IOException {
+    if (recording || pending == null) throw new IOException("停止済みの未保存ログが必要です。");
+    Files.deleteIfExists(pending);
+    Files.deleteIfExists(Paths.get(pending + ".run.properties"));
+    pending = null;
+    written = 0;
   }
 
   /** 一時コピーが完成してから置換し、キャンセル・保存失敗時は元ログを保持する。 */
