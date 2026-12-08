@@ -13,6 +13,7 @@ final class ScanRun {
     void status(String message);
 
     void checkAxes(double[] axes) throws IOException;
+    void checkMeasuredLimits() throws IOException;
 
     void progress(int done);
 
@@ -33,6 +34,7 @@ final class ScanRun {
   final boolean recording;
   final double[] trim = new double[2];
   volatile boolean cancelled, paused;
+  volatile String faultMessage;
   volatile long resumeTime;
   double enter = .2, leave = .4;
 
@@ -76,6 +78,7 @@ final class ScanRun {
   }
 
   synchronized void cancel() {
+    if (cancelled) return;
     cancelled = true;
     data.scan.mark(ScanSamples.EMPTY);
     try {
@@ -92,6 +95,7 @@ final class ScanRun {
 
   void check() throws IOException {
     if (cancelled || (recording && !data.recording)) throw new IOException("運転または計測記録が停止しました。");
+    link.checkMeasuredLimits();
     data.scan.healthy();
     while (paused && !cancelled) {
       try {
@@ -99,6 +103,7 @@ final class ScanRun {
       } catch (InterruptedException ex) {
         throw new IOException(ex);
       }
+      link.checkMeasuredLimits();
       data.scan.healthy();
     }
     if (cancelled) throw new IOException("中断");
@@ -170,8 +175,6 @@ final class ScanRun {
     double[] a = point.axes.clone();
     for (int j = 0; j < 2; j++) {
       a[2 + j] = axes[j].move(a[2 + j] + trim[j]);
-      if (a[2 + j] < plan.low[j] || a[2 + j] > plan.high[j])
-        throw new IOException("補正後の回転指令が可動範囲を超えます。");
     }
     link.checkAxes(a);
     String words = String.format(Locale.ROOT, "X%.6f Y%.6f Z%.6f A%.6f", a[0], a[1], a[2], a[3]);

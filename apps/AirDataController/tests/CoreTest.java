@@ -25,6 +25,14 @@ public class CoreTest {
     require(!Device.supportsAxes(5, ""), "追加軸は軸順の宣言が必須");
     require(!Device.supportsAxes(4, "[AXS:5:XYZAB]"), "報告軸数不一致");
     require(!Device.supportsAxes(5, "[AXS:5:XYZBA]"), "A座標の取り違えを拒否");
+    Telemetry imu = new Telemetry();
+    String format = "1\t1\t1\t0\t0\t0\t0\t0\t%d\t0\t0\t0\t0\t0\t0\t0\t0\t%d\n";
+    byte[] rowA = String.format(java.util.Locale.ROOT, format, 179, 10).getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+    imu.accept(rowA, rowA.length);
+    require(imu.limitPose(540)[1] == 539, "IMU巻き位置の初期化");
+    rowA = String.format(java.util.Locale.ROOT, format, -179, 20).getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+    imu.accept(rowA, rowA.length);
+    require(imu.limitPose(950)[1] == 541, "補正指令の累積と独立した実測角");
     checkPlanTimeline();
     ScanPlan.Axis axis = new ScanPlan.Axis(.5);
     require(axis.move(10) == 10, "初回");

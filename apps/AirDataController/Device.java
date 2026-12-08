@@ -238,6 +238,19 @@ final class Device implements AutoCloseable {
         && match.group(2).chars().distinct().count() == width;
   }
 
+  // 同じ中断でリセットボタンと作業スレッドが重なっても、一度だけ送信する。
+  private boolean recovering;
+  synchronized void resetForIdentification() {
+    if (recovering) return;
+    identified = banner = coordinateValid = false;
+    replies.clear();
+    stateAt = 0;
+    state = "リセット確認中";
+    wco = null;
+    write("\u0018");
+    recovering = true;
+  }
+
   void identify() throws Exception {
     long until = System.nanoTime() + (drive ? 15 : 7) * 1_000_000_000L;
     boolean receivedVersion = false, requestedSettings = false, settingsDone = false;
@@ -268,7 +281,10 @@ final class Device implements AutoCloseable {
         if (settingsDone && !units.matches("\\$13=0(?:\\.0+)?(?:\\s+\\([^)]*\\))?"))
           throw new IOException("GRBLの報告単位を確認してください：" + units + "（必要値 $13=0）");
         if (banner && receivedVersion && settingsDone && coordinateValid) {
-          identified = true;
+          synchronized (this) {
+            recovering = false;
+            identified = true;
+          }
           return;
         }
         // 起動処理中に初回の照会が失われた場合だけ、読み取り専用の$Iを再送する。

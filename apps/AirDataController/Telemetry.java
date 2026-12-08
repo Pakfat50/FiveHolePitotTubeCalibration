@@ -17,6 +17,9 @@ public class Telemetry {
   private final StringBuilder line = new StringBuilder();
   private boolean oversized;
   private int next, count;
+  private long poseAt;
+  private double continuousRoll;
+  private boolean rollAnchored;
   private long timestamp = -1, elapsed, lastFlush;
   private float[] latest = new float[17];
   private BufferedWriter writer;
@@ -37,6 +40,8 @@ public class Telemetry {
     line.setLength(0);
     oversized = false;
     timestamp = -1;
+    poseAt = 0;
+    rollAnchored = false;
     next = count = 0;
     elapsed = received = invalid = 0;
     Arrays.fill(latest, Float.NaN);
@@ -93,6 +98,19 @@ public class Telemetry {
       if (delta > HISTORY_SECONDS * 1000L) count = 0; // 再起動、または表示窓を超える中断
       elapsed += delta;
     }
+    long now = System.nanoTime();
+    if (!Float.isFinite(values[7]) || !Float.isFinite(values[8])) {
+      poseAt = 0;
+      rollAnchored = false;
+    } else if (tick != timestamp) {
+      if (poseAt == 0 || now - poseAt > 500_000_000L || ((tick - timestamp) & 0xffffffffL) > 500) {
+        rollAnchored = false;
+        continuousRoll = values[8];
+      } else {
+        continuousRoll += ScanPlan.angleError(values[8], continuousRoll);
+      }
+      poseAt = now;
+    }
     timestamp = tick;
     latest = values;
     times[next] = elapsed;
@@ -123,6 +141,20 @@ public class Telemetry {
         stop();
       }
     }
+  }
+
+  synchronized double[] limitPose(double workRoll) throws IOException {
+    if (poseAt == 0 || System.nanoTime() - poseAt > 500_000_000L)
+      throw new IOException("ソフトリミット判定用のIMU姿勢を受信できません。");
+    if (!rollAnchored) {
+      continuousRoll += 360 * Math.rint((workRoll - continuousRoll) / 360);
+      rollAnchored = true;
+    }
+    return new double[] {latest[7], continuousRoll};
+  }
+
+  synchronized void resetRollAnchor() {
+    rollAnchored = false;
   }
 
   /** 生の履歴は保持し、係数変更時には表示履歴だけを古い順に再計算する。 */

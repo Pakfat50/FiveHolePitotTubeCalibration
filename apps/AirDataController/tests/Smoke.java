@@ -140,6 +140,15 @@ public class Smoke {
     shot(args[0] + "/actual_monitor_raw.png");
     ui(() -> app.active = app.calibrated);
     shot(args[0] + "/actual_monitor_calibrated.png");
+    app.data.start();
+    ui(() -> app.startRun(true));
+    waitFor(() -> app.run != null && app.progress.getValue() == 1);
+    app.fault("模擬走査エラー");
+    waitFor(() -> !app.busy && app.save.isEnabled() && app.unlock.isEnabled());
+    if (app.run != null || app.progress.getValue() != 0 || app.allOrigins()
+        || app.data.recording || !app.load.isEnabled() || app.play.isEnabled())
+      throw new AssertionError("異常時に中止・初期表示・ログ保存へ復帰");
+    app.data.saveNew(Path.of(args[0], "interrupted.csv"));
     ui(
         () -> {
           app.resetDrive();

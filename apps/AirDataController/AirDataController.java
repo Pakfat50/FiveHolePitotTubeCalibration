@@ -434,8 +434,18 @@ public final class AirDataController extends JFrame {
   void fault(String text) {
     needsReset = true;
     Arrays.fill(origins, false);
-    if (run != null) run.cancel();
-    else if (drive != null && drive.live) drive.write("!");
+    ScanRun active = run;
+    Device motor = drive;
+    if (active != null) {
+      if (active.cancelled) return;
+      // Deviceの受信ロック内からScanRunの送信ロックを取得しない。
+      active.faultMessage = text;
+      active.cancelled = true;
+    }
+    if (motor != null && motor.live) {
+      try { motor.write("!"); }
+      catch (RuntimeException ex) { text += "　ホールド送信失敗 " + ex.getMessage(); }
+    }
     data.scan.mark(ScanSamples.EMPTY);
     status(text);
   }
@@ -446,7 +456,7 @@ public final class AirDataController extends JFrame {
           Device old = motor ? drive : sensor;
           if (old != null) {
             if (motor) {
-              old.write("\u0018");
+              if (old.live) old.write("\u0018");
               Arrays.fill(origins, false);
               drive = null;
             } else {
@@ -492,6 +502,7 @@ public final class AirDataController extends JFrame {
     d.write(line + "\n");
     long end = System.nanoTime() + 120_000_000_000L;
     while (System.nanoTime() < end) {
+      if (manualMotion) checkMeasuredLimits(null, measuredAngles());
       if (closing || (needsReset && !line.equals("$X"))) throw new IOException("リセットが必要です。");
       String s = d.replies.poll();
       if ("ok".equals(s)) return;
@@ -508,6 +519,7 @@ public final class AirDataController extends JFrame {
     while (System.nanoTime() < deadline) {
       drive.write("?");
       Thread.sleep(100);
+      if (manualMotion) checkMeasuredLimits(null, measuredAngles());
       if (drive.state.equals("Idle") && drive.coordinateValid) return;
       if (needsReset || closing) throw new IOException("中断");
     }
@@ -521,13 +533,44 @@ public final class AirDataController extends JFrame {
         throw new IOException("" + "XYZA".charAt(j) + "軸ソフトリミット　" + a[j]);
   }
 
+  // 自動走査中は装置設定と計画の両方を実測角に適用する。
+  void checkMeasuredLimits(ScanPlan activePlan, double[] pose) throws IOException {
+    for (int j = 0; j < 2; j++) {
+      boolean outsideDevice = origins[j + 2] && (pose[j] < low[j + 2] || pose[j] > high[j + 2]);
+      boolean outsidePlan = activePlan != null && (pose[j] < activePlan.low[j] || pose[j] > activePlan.high[j]);
+      if (outsideDevice || outsidePlan)
+        throw new IOException("ZA".charAt(j) + "軸 IMUソフトリミット " + pose[j] + "°");
+    }
+  }
+
+  double[] measuredAngles() throws IOException {
+    if (sensor == null || !sensor.live) throw new IOException("IMU通信が途切れました。");
+    return data.limitPose(drive.coords()[3]);
+  }
+
+  boolean manualMotion;
   void move(double[] a, double feed) throws Exception {
-    check(a);
+    double[] endpoint = a.clone();
+    if (sensor != null) {
+      double[] pose = measuredAngles(), previous = drive.coords();
+      for (int j = 0; j < 2; j++) endpoint[j + 2] = pose[j] + (a[j + 2] - previous[j + 2]);
+    }
+    check(endpoint);
+    manualMotion = sensor != null;
+    try {
     command("G21 G90 G54");
     command(
         String.format(
             Locale.ROOT, "G01 X%.6f Y%.6f Z%.6f A%.6f F%.3f", a[0], a[1], a[2], a[3], feed));
     idle();
+    } catch (Exception ex) {
+      if (!manualMotion || closing) throw ex;
+      Device motor = drive;
+      String result = finishDriveReset(motor, beginDriveReset(motor));
+      throw new IOException(ex.getMessage() + "　" + result, ex);
+    } finally {
+      manualMotion = false;
+    }
   }
 
   void jog(int axis, int sign) {
@@ -554,6 +597,7 @@ public final class AirDataController extends JFrame {
           drive.coordinateValid = false;
           drive.wco = null;
           idle();
+          if (axis == 3) data.resetRollAnchor();
           origins[axis] = true;
         });
   }
@@ -743,7 +787,13 @@ public final class AirDataController extends JFrame {
                     }
 
                     public void checkAxes(double[] a) throws IOException {
-                      check(a);
+                      double[] pose = measuredAngles();
+                      check(new double[] {a[0], a[1], pose[0], pose[1]});
+                      AirDataController.this.checkMeasuredLimits(plan, pose);
+                    }
+
+                    public void checkMeasuredLimits() throws IOException {
+                      AirDataController.this.checkMeasuredLimits(plan, measuredAngles());
                     }
 
                     public void target(double pitch, double roll) {
@@ -782,10 +832,7 @@ public final class AirDataController extends JFrame {
             String result = r.skipped.isEmpty() ? "全点完了" : "走査終了（" + r.skipped.size() + "点スキップ）";
             status(result + (recording ? "。ログを保存してください。" : "（計測記録なし）。"));
           } catch (Exception ex) {
-            r.cancel();
-            needsReset = true;
-            if (recording) saveRunContext("interrupted: " + ex.getMessage());
-            throw ex;
+            abortRun(r, ex);
           } finally {
             data.scan.mark(ScanSamples.EMPTY);
             if (recording) data.stop();
@@ -793,6 +840,57 @@ public final class AirDataController extends JFrame {
             run = null;
           }
         });
+  }
+
+  void abortRun(ScanRun r, Exception ex) {
+    r.cancel();
+    Device motor = drive;
+    String reason = r.faultMessage == null ? ex.getMessage() : r.faultMessage;
+    String recovery = beginDriveReset(motor);
+    data.scan.mark(ScanSamples.EMPTY);
+    if (r.recording) {
+      data.stop();
+      try { saveRunContext("interrupted: " + reason); }
+      catch (IOException logError) { reason += "　走査情報の保存失敗 " + logError.getMessage(); }
+    }
+    SwingUtilities.invokeLater(() -> {
+      progress.setValue(0);
+      planPreview.resetCode();
+      planPreview.setCompletedPoints(0);
+      showTarget(Double.NaN, Double.NaN);
+    });
+    status("G-Code中止：" + reason + "　" + finishDriveReset(motor, recovery));
+  }
+
+  private String beginDriveReset(Device motor) {
+    needsReset = true;
+    Arrays.fill(origins, false);
+    try {
+      motor.resetForIdentification();
+      return null;
+    } catch (RuntimeException ex) {
+      return ex.toString();
+    }
+  }
+
+  private String finishDriveReset(Device motor, String recovery) {
+    if (recovery == null) {
+      try {
+        motor.identify();
+        if (!(motor.state.equals("Idle") || motor.state.startsWith("Alarm")))
+          throw new IOException("GRBL状態 " + motor.state);
+        needsReset = false;
+      } catch (Exception verifyError) {
+        recovery = verifyError.toString();
+      }
+    }
+    if (recovery != null) {
+      motor.close();
+      drive = null;
+      return "GRBL停止未確認。装置を確認して再接続してください。 " + recovery;
+    }
+    return motor.state.startsWith("Alarm")
+        ? "アンロックし、原点を確認してください。" : "原点を確認してください。";
   }
 
   void showTarget(double pitch, double roll) {
@@ -832,15 +930,18 @@ public final class AirDataController extends JFrame {
     if (run != null) {
       run.cancel();
       needsReset = true;
-      status("ホールドを指令しました。リセットで残留指令を破棄してください。");
+      status("G-Codeを中止しています。");
     }
   }
 
   void resetDrive() {
     needsReset = true;
     Arrays.fill(origins, false);
-    if (run != null) run.cancel();
-    if (drive != null && drive.live) {
+    ScanRun active = run;
+    if (active != null) {
+      active.cancel();
+      if (drive != null && drive.live) drive.resetForIdentification();
+    } else if (drive != null && drive.live) {
       drive.write("\u0018");
       drive.coordinateValid = false;
     }
@@ -854,6 +955,8 @@ public final class AirDataController extends JFrame {
   }
 
   void refresh() {
+    Device drive = this.drive;
+    ScanRun run = this.run;
     if (sensor != null) sensor.partner = drive;
     boolean connected = drive != null && drive.live && drive.identified;
     boolean ready =
@@ -865,7 +968,12 @@ public final class AirDataController extends JFrame {
             && !busy
             && run == null;
     if (connected) {
-      drive.write("?");
+      try { drive.write("?"); }
+      catch (RuntimeException ex) {
+        drive.close();
+        fault("GRBL状態照会失敗：" + ex.getMessage());
+        connected = ready = false;
+      }
       if (!busy) drive.replies.clear();
     }
     double[] pos = connected ? drive.coords() : new double[4];
@@ -891,10 +999,10 @@ public final class AirDataController extends JFrame {
     unlock.setEnabled(connected && !busy && drive.state.startsWith("Alarm"));
     play.setEnabled(
         run != null
-            ? run.paused
+            ? !run.cancelled && run.paused
             : ready && sensor != null && plan != null && allOrigins());
-    pause.setEnabled(run != null && !run.paused);
-    stop.setEnabled(run != null);
+    pause.setEnabled(run != null && !run.cancelled && !run.paused);
+    stop.setEnabled(run != null && !run.cancelled);
     load.setEnabled(!busy);
     latest.setEnabled(!busy);
     settings.setEnabled(!busy);
