@@ -15,11 +15,18 @@ final class ScanRun {
     void checkAxes(double[] axes) throws IOException;
     void checkMeasuredLimits() throws IOException;
 
+    String externalHold(long resumeTime);
+    void checkResume(long pausedAt) throws IOException;
+
     void progress(int done);
 
     default void sourceLine(int line, boolean complete) {}
 
     void target(double pitch, double roll);
+  }
+
+  static final class SoftLimit extends IOException {
+    SoftLimit(String message) { super(message); }
   }
 
   static final int MAX_RETRIES = 10;
@@ -36,16 +43,37 @@ final class ScanRun {
   volatile boolean cancelled, paused;
   volatile String faultMessage;
   volatile long resumeTime;
+  private long pausedAt;
+  private volatile long pausedDuration;
+  private double[] pendingMove;
   double enter = .2, leave = .4;
 
   synchronized void pause(boolean value) {
-    if (cancelled) return;
+    if (cancelled || paused == value) return;
+    if (!value) {
+      try {
+        link.checkResume(pausedAt);
+        data.scan.healthy();
+        link.checkMeasuredLimits();
+        if (pendingMove != null) link.checkAxes(pendingMove);
+      } catch (IOException ex) {
+        link.status("一時停止中　" + ex.getMessage());
+        return;
+      }
+    }
+    link.write(value ? "!" : "~");
+    setPaused(value);
+  }
+
+  private void setPaused(boolean value) {
     paused = value;
     resumeTime = System.nanoTime();
+    if (value) pausedAt = resumeTime;
+    else pausedDuration += resumeTime - pausedAt;
     if (point != null)
       data.scan.gate(resumeTime, window, enter, leave, tolerance, point.axes[2], point.axes[3]);
     data.scan.mark(fieldsOrEmpty());
-    link.write(value ? "!" : "~");
+    if (!value) link.status("自動走査を再開しました。");
     notifyAll();
   }
 
@@ -89,24 +117,38 @@ final class ScanRun {
   }
 
   synchronized void send(String s) throws IOException {
-    if (cancelled) throw new IOException("運転を中断しました。");
+    check();
     link.write(s);
   }
 
-  void check() throws IOException {
-    if (cancelled || (recording && !data.recording)) throw new IOException("運転または計測記録が停止しました。");
-    link.checkMeasuredLimits();
-    data.scan.healthy();
-    while (paused && !cancelled) {
+  synchronized void check() throws IOException {
+    while (true) {
+      if (cancelled || (recording && !data.recording))
+        throw new IOException("運転または計測記録が停止しました。");
+      data.scan.healthy();
+      if (!paused) {
+        String external = link.externalHold(resumeTime);
+        if (external != null) {
+          setPaused(true);
+          link.status("GRBL一時停止　" + external + "　状態を確認して▶で再開");
+          continue;
+        }
+        try {
+          link.checkMeasuredLimits();
+          if (pendingMove != null) link.checkAxes(pendingMove);
+          return;
+        } catch (SoftLimit limit) {
+          pause(true);
+          link.status("一時停止　" + limit.getMessage() + "　範囲を確認して▶で再開");
+        }
+      }
       try {
-        Thread.sleep(10);
+        wait(50);
       } catch (InterruptedException ex) {
+        Thread.currentThread().interrupt();
         throw new IOException(ex);
       }
-      link.checkMeasuredLimits();
-      data.scan.healthy();
     }
-    if (cancelled) throw new IOException("中断");
   }
 
   void command(String line) throws Exception {
@@ -117,9 +159,9 @@ final class ScanRun {
 
   void waitReply(boolean idle) throws Exception {
     check();
-    long deadline = System.nanoTime() + 120_000_000_000L;
+    long deadline = System.nanoTime() - pausedDuration + 120_000_000_000L;
     long poll = System.nanoTime();
-    while (System.nanoTime() < deadline) {
+    while (System.nanoTime() - pausedDuration < deadline) {
       check();
       String s = link.readLine();
       if (s == null) {
@@ -137,9 +179,7 @@ final class ScanRun {
       if (s.startsWith("error")
           || s.startsWith("ALARM")
           || s.startsWith("Grbl")
-          || s.startsWith("<Alarm")
-          || (s.startsWith("<Hold") && resumeTime == 0)
-          || s.startsWith("<Door")) throw new IOException("GRBL: " + s);
+          || s.startsWith("<Alarm")) throw new IOException("GRBL: " + s);
       if (idle ? s.startsWith("<Idle") : s.equals("ok")) return;
     }
     throw new IOException("GRBL応答タイムアウト");
@@ -176,11 +216,11 @@ final class ScanRun {
     for (int j = 0; j < 2; j++) {
       a[2 + j] = axes[j].move(a[2 + j] + trim[j]);
     }
-    link.checkAxes(a);
     String words = String.format(Locale.ROOT, "X%.6f Y%.6f Z%.6f A%.6f", a[0], a[1], a[2], a[3]);
-    check();
     synchronized (this) {
+      pendingMove = a;
       send("G01 " + words + String.format(Locale.ROOT, " F%.6f\n", feed));
+      pendingMove = null;
       link.target(a[2], a[3]);
       lastAxes = words.replaceAll("[XYZA]", "").replace(' ', ',');
       data.scan.mark(fields(false));

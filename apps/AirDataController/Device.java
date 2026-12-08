@@ -17,7 +17,7 @@ final class Device implements AutoCloseable {
   double[] wco;
   volatile boolean live = true, identified, banner;
   volatile boolean coordinateValid;
-  volatile long stateAt;
+  volatile long stateAt, stateChangedAt;
   volatile String state = "接続確認中";
   volatile Device partner;
   private long simTick;
@@ -109,8 +109,10 @@ final class Device implements AutoCloseable {
     }
     if (s.startsWith("<") && s.endsWith(">")) {
       String[] parts = s.substring(1, s.length() - 1).split("\\|");
+      long now = System.nanoTime();
+      if (!state.equals(parts[0])) stateChangedAt = now;
       state = parts[0];
-      stateAt = System.nanoTime();
+      stateAt = now;
       double[] machine = null, work = null;
       for (String field : parts) {
         if (!(field.startsWith("WPos:") || field.startsWith("MPos:") || field.startsWith("WCO:")))

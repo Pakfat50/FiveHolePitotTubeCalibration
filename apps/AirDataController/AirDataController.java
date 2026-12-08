@@ -530,7 +530,7 @@ public final class AirDataController extends JFrame {
     if (!limitsReady) throw new IOException("装置設定で各軸の可動範囲を確定してください。");
     for (int j = 0; j < 4; j++)
       if (origins[j] && (a[j] < low[j] || a[j] > high[j]))
-        throw new IOException("" + "XYZA".charAt(j) + "軸ソフトリミット　" + a[j]);
+        throw new ScanRun.SoftLimit("" + "XYZA".charAt(j) + "軸ソフトリミット　" + a[j]);
   }
 
   // 自動走査中は装置設定と計画の両方を実測角に適用する。
@@ -539,7 +539,7 @@ public final class AirDataController extends JFrame {
       boolean outsideDevice = origins[j + 2] && (pose[j] < low[j + 2] || pose[j] > high[j + 2]);
       boolean outsidePlan = activePlan != null && (pose[j] < activePlan.low[j] || pose[j] > activePlan.high[j]);
       if (outsideDevice || outsidePlan)
-        throw new IOException("ZA".charAt(j) + "軸 IMUソフトリミット " + pose[j] + "°");
+        throw new ScanRun.SoftLimit("ZA".charAt(j) + "軸 IMUソフトリミット " + pose[j] + "°");
     }
   }
 
@@ -794,6 +794,24 @@ public final class AirDataController extends JFrame {
 
                     public void checkMeasuredLimits() throws IOException {
                       AirDataController.this.checkMeasuredLimits(plan, measuredAngles());
+                    }
+
+                    public String externalHold(long resumeTime) {
+                      Device motor = drive;
+                      String state = motor.state;
+                      if (motor.stateChangedAt > resumeTime && (state.startsWith("Hold")
+                          || (state.startsWith("Door") && !state.equals("Door:3")))) return state;
+                      return null;
+                    }
+
+                    public void checkResume(long pausedAt) throws IOException {
+                      Device motor = drive;
+                      if (motor == null || !motor.live || !motor.identified || needsReset
+                          || !allOrigins() || !motor.coordinateValid || motor.stateAt <= pausedAt
+                          || System.nanoTime() - motor.stateAt > 1_000_000_000L)
+                        throw new IOException("GRBLの現在位置・停止応答を確認してください。");
+                      if (!Set.of("Idle", "Hold:0", "Door:0").contains(motor.state))
+                        throw new IOException("GRBLが再開可能な状態になるまで待ってください：" + motor.state);
                     }
 
                     public void target(double pitch, double roll) {
