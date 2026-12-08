@@ -168,10 +168,28 @@ public class Smoke {
           app.resetDrive();
           app.tabs.setSelectedIndex(0);
         });
-    Thread.sleep(300);
+    waitFor(() -> !app.resetVerificationPending && app.unlock.isEnabled() && app.drive.identified);
     if (app.allOrigins()) throw new AssertionError("リセット原点失効");
     shot(args[0] + "/actual_reset.png");
-    System.out.println("PASS 接続識別、4軸原点、2点走査、保持ログ、進捗、保存、画面切替、リセット");
+    ui(() -> app.unlock.doClick());
+    waitFor(() -> !app.busy && app.minus[0].isEnabled());
+    // 受信停止を模擬。閉じた機器を「閉じる」と表示したままにしない。
+    app.drive.close();
+    waitFor(() -> app.drive == null && app.driveOpen.getText().equals("開く") && app.driveOpen.isEnabled());
+    ui(() -> app.driveOpen.doClick());
+    waitFor(() -> !app.busy && app.drive != null && app.drive.identified);
+    for (int j = 0; j < 4; j++) {
+      final int axis = j;
+      ui(() -> app.register(axis));
+      waitFor(() -> !app.busy);
+    }
+    ui(() -> app.startRun(false));
+    waitFor(() -> app.run != null && app.progress.getValue() == 1);
+    ui(() -> app.reset.doClick());
+    waitFor(() -> !app.busy && !app.resetVerificationPending && app.unlock.isEnabled());
+    if (app.run != null || app.progress.getValue() != 0 || !app.load.isEnabled())
+      throw new AssertionError("走査中のリセット後に待機へ復帰");
+    System.out.println("PASS ソフトリミット中止、記録保存、新規試験、待機・走査中のリセット、再接続");
     app.drive.close();
     app.sensor.close();
     app.lock.release();

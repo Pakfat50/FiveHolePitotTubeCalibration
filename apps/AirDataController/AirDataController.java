@@ -24,7 +24,7 @@ public final class AirDataController extends JFrame {
   final Preferences prefs = Preferences.userNodeForPackage(AirDataController.class);
   volatile Device drive, sensor;
   volatile ScanRun run;
-  volatile boolean busy, closing, needsReset;
+  volatile boolean busy, closing, needsReset, resetVerificationPending;
   final boolean[] origins = new boolean[4];
   final double[] low = new double[4], high = new double[4];
   final JLabel message = new JLabel("COMポートを選択してください。"), pose = new JLabel("IMU —");
@@ -406,7 +406,7 @@ public final class AirDataController extends JFrame {
   }
 
   void task(Work action) {
-    if (busy || closing) return;
+    if (busy || resetVerificationPending || closing) return;
     busy = true;
     worker.execute(
         () -> {
@@ -502,6 +502,7 @@ public final class AirDataController extends JFrame {
     d.write(line + "\n");
     long end = System.nanoTime() + 120_000_000_000L;
     while (System.nanoTime() < end) {
+      if (!d.live || !d.identified) throw new IOException("GRBL接続が中断されました。");
       if (manualMotion) checkMeasuredLimits(null, measuredAngles());
       if (closing || (needsReset && !line.equals("$X"))) throw new IOException("リセットが必要です。");
       String s = d.replies.poll();
@@ -846,6 +847,7 @@ public final class AirDataController extends JFrame {
             showTarget(Double.NaN, Double.NaN);
           });
           try {
+            if (resetVerificationPending || needsReset) throw new IOException("GRBLのリセット処理中です。");
             if (recording) saveRunContext("running");
             r.run();
             SwingUtilities.invokeLater(planPreview::finishCode);
@@ -948,26 +950,34 @@ public final class AirDataController extends JFrame {
   }
 
   void stopRun() {
-    if (run != null) {
-      run.cancel();
+    ScanRun active = run;
+    if (active != null) {
       needsReset = true;
       status("G-Codeを中止しています。");
+      active.cancel();
     }
   }
 
   void resetDrive() {
-    needsReset = true;
-    Arrays.fill(origins, false);
+    Device motor = drive;
+    if (motor == null) return;
     ScanRun active = run;
-    if (active != null) {
-      active.cancel();
-      if (drive != null && drive.live) drive.resetForIdentification();
-    } else if (drive != null && drive.live) {
-      drive.write("\u0018");
-      drive.coordinateValid = false;
-    }
+    if (active != null) active.cancel();
     data.scan.mark(ScanSamples.EMPTY);
-    status("リセット。アンロック後に各軸の原点を確認してください。");
+    if (resetVerificationPending) return;
+    resetVerificationPending = true;
+    String error = beginDriveReset(motor);
+    if (closing) return;
+    status("G-Codeを停止し、GRBLのリセット応答を確認しています。");
+    // リセット送信は即時。識別応答の読み取りは進行中の処理と直列化する。
+    worker.execute(() -> {
+      try {
+        if (drive == motor && (!motor.identified || error != null))
+          status("リセット　" + finishDriveReset(motor, error));
+      } finally {
+        resetVerificationPending = false;
+      }
+    });
   }
 
   boolean allOrigins() {
@@ -976,8 +986,16 @@ public final class AirDataController extends JFrame {
   }
 
   void refresh() {
+    boolean busy = this.busy || resetVerificationPending;
     Device drive = this.drive;
     ScanRun run = this.run;
+    if (drive != null && (!drive.live || !drive.identified) && !busy && run == null) {
+      drive.close();
+      this.drive = drive = null;
+      Arrays.fill(origins, false);
+      needsReset = true;
+      status("GRBL停止未確認。装置を確認し、GRBLの「開く」で再接続してください。");
+    }
     if (sensor != null) sensor.partner = drive;
     boolean connected = drive != null && drive.live && drive.identified;
     boolean ready =
@@ -1359,8 +1377,8 @@ public final class AirDataController extends JFrame {
 
   void shutdown() {
     if (closing) return;
-    resetDrive();
     closing = true;
+    resetDrive();
     worker.shutdownNow();
     if (sensor != null) sensor.close();
     if (drive != null) drive.close();

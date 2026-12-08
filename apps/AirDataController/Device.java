@@ -97,7 +97,10 @@ final class Device implements AutoCloseable {
       wco = null;
       axisReport = version = "";
       reportedWidth = 0;
-      if (identified) fault.accept("GRBL再起動");
+      if (identified) {
+        identified = false;
+        fault.accept("GRBL再起動");
+      }
     }
     if (s.startsWith("[VER:")) {
       version = s;
@@ -143,7 +146,7 @@ final class Device implements AutoCloseable {
     }
     if (s.startsWith("ALARM")) {
       state = "Alarm";
-      fault.accept(s);
+      if (identified) fault.accept(s);
     }
     replies.add(s);
   }
@@ -258,7 +261,8 @@ final class Device implements AutoCloseable {
     boolean receivedVersion = false, requestedSettings = false, settingsDone = false;
     String units = "";
     int versionRequests = 0, settingsRequests = 0, statusRequests = 0;
-    long nextVersionRequest = Long.MAX_VALUE;
+    // 中断した命令の応答待ちが起動行を消費しても、受信済みの起動通知を使う。
+    long nextVersionRequest = banner ? System.nanoTime() + 500_000_000L : Long.MAX_VALUE;
     while (System.nanoTime() < until && live) {
       if (drive) {
         String s;
