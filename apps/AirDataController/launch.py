@@ -1,10 +1,14 @@
 """JDK 17以上でビルドして起動する。依存jarはオフラインでも指定できる。"""
+import hashlib
+from http.client import HTTPException
 import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
+from urllib.request import urlopen
 
 
 def java_candidates(root):
@@ -67,12 +71,47 @@ def setup_java(root):
                        + ('\n' + offline_help if os.name == 'nt' else ''))
 
 
+SERIAL_JAR = 'jSerialComm-2.11.0.jar'
+SERIAL_URL = 'https://repo.maven.apache.org/maven2/com/fazecast/jSerialComm/2.11.0/' + SERIAL_JAR
+SERIAL_SHA256 = 'c61e6b567c395d5e35d942806998e45b296658cc14d24c1abb410ed0785ba6cd'
+
+
+def setup_serial_jar(root):
+    if override := os.environ.get('AIRDATA_SERIAL_JAR'):
+        jar = Path(override).resolve()
+        if not jar.is_file():
+            raise RuntimeError(f'AIRDATA_SERIAL_JAR の指定先を確認してください。\n{jar}')
+        return jar
+
+    jar = root / 'lib' / SERIAL_JAR
+    if jar.is_file() and hashlib.sha256(jar.read_bytes()).hexdigest() == SERIAL_SHA256:
+        return jar
+
+    print(f'{SERIAL_JAR} を取得しています…', flush=True)
+    temporary = None
+    try:
+        jar.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=jar.parent, delete=False) as output:
+            temporary = Path(output.name)
+            with urlopen(SERIAL_URL, timeout=30) as response:
+                shutil.copyfileobj(response, output)
+        if hashlib.sha256(temporary.read_bytes()).hexdigest() != SERIAL_SHA256:
+            raise ValueError('取得したファイルのSHA-256が一致しません。')
+        temporary.replace(jar)
+    except (OSError, HTTPException, ValueError) as exc:
+        raise RuntimeError(f'{SERIAL_JAR} を準備できませんでした。{exc}\n'
+                           f'手動で取得する場合は次のURLからダウンロードし、指定先に配置してください。'
+                           f'\n{SERIAL_URL}\n{jar}') from exc
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+    return jar
+
+
 def main():
     root = Path(__file__).resolve().parent
     java = setup_java(root)
-    jar = Path(os.environ.get('AIRDATA_SERIAL_JAR', str(root / 'lib' / 'jSerialComm-2.11.0.jar')))
-    if not jar.is_file():
-        raise RuntimeError(f'jSerialComm-2.11.0.jarを配置してください\n{jar}\nREADME.mdを参照してください。')
+    jar = setup_serial_jar(root)
     build = Path.home() / '.fivehole-calibration' / 'build'
     build.mkdir(parents=True, exist_ok=True)
     sources = sorted(str(p) for p in root.glob('*.java'))
