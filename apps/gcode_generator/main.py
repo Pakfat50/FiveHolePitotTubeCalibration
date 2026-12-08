@@ -3,6 +3,13 @@
 from pathlib import Path
 import sys
 
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+from app_launcher import add_launcher
+from python_dependencies import ensure_packages
+
+if __name__ == "__main__":
+    ensure_packages("numpy", "matplotlib")
+
 import handoff
 import tkinter as tk
 from tkinter import font as tkfont, ttk
@@ -15,10 +22,6 @@ from map_view import CalibrationMapView
 from repositories import GCodeRepository, InitializationGCodeRepository, SettingsRepository
 from simulation import SimulationController, SimulationView
 from validation import InputValidator
-
-
-sys.path.append(str(Path(__file__).resolve().parents[1]))
-from app_launcher import add_launcher
 
 
 def configure_ui_theme(root: tk.Tk) -> None:

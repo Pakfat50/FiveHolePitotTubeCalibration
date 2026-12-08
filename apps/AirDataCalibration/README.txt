@@ -1,6 +1,6 @@
 5孔ピトー管較正 / Python 3.10以降、Tkinter、NumPy、SciPy
-同じPython環境に numpy scipy を導入して python app.py で起動します。
-Windowsでは環境のpython.exeを指定できます。オフライン環境では適合するwheelが必要です。
+python app.py で起動すると、使用中のPythonに不足しているNumPy、SciPy、Matplotlibをpipで導入します。
+Windowsでは環境のpython.exeを指定できます。オフライン環境では適合するwheelを依存先も含めて apps/wheelhouse/ に配置してください。このフォルダがある場合、pipはそこからのみ取得します。
 
 AirDataMonitorのCSVを追加し、ファイルごとの基準動圧 [Pa] を指定します。
 静定幅は標準偏差でなく区間全体の最大－最小です。初期値は0.3°・1秒で、
@@ -22,7 +22,6 @@ z=sin(Pitch)cos(Roll) と置きます。α=atan2(z,x), β=atan2(y,hypot(x,z))。
 点一覧のfit列は学習点での再現値です。独立精度の確認には別走査で検証してください。
 
 グラフ表示（Matplotlibが必要です）
-  初回はアプリと同じPython環境に python -m pip install numpy scipy matplotlib で導入します。
   「時系列」内のCSV名タブを選ぶと、上にロール・ピッチ、下にTotal・AoA・AoSの差圧が表示されます。
   緑の帯は前後を除外した後に実際に平均へ使う区間です。横軸は先頭からの経過秒で、
   ツールバーでズームすると両段が連動します。時刻が巻き戻るときは前区間の直後に並べます。

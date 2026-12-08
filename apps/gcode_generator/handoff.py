@@ -5,7 +5,10 @@ import subprocess
 import sys
 import time
 
-from repositories import write_text_atomically
+if __package__:
+    from .repositories import write_text_atomically
+else:
+    from repositories import write_text_atomically
 
 SHARED = Path.home() / ".fivehole-calibration"
 APPS = Path(__file__).resolve().parents[1]

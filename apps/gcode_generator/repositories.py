@@ -5,7 +5,10 @@ import os
 from pathlib import Path
 import tempfile
 
-from models import AxisLimits, AxisRange, CalibrationSettings
+if __package__:
+    from .models import AxisLimits, AxisRange, CalibrationSettings
+else:
+    from models import AxisLimits, AxisRange, CalibrationSettings
 
 
 def write_text_atomically(path, text):

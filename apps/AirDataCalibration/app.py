@@ -2,6 +2,13 @@ from pathlib import Path
 import sys
 import tkinter as tk
 from tkinter import ttk, filedialog, simpledialog, messagebox
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+from app_launcher import add_launcher
+from python_dependencies import ensure_packages
+
+if __name__ == "__main__":
+    ensure_packages("numpy", "scipy", "matplotlib")
+
 import numpy as np
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
@@ -10,8 +17,6 @@ from c_export import export_c
 from log_catalog import COEFFICIENT_ROOT, LOG_ROOT, calibration_dates, calibration_name, registered_logs, serials
 from charts import SURFACES, time_history, surface_mesh, draw_surface, comparison_history
 
-sys.path.append(str(Path(__file__).resolve().parents[1]))
-from app_launcher import add_launcher
 
 root=tk.Tk()
 root.title('5孔ピトー管 較正')

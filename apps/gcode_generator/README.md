@@ -18,9 +18,10 @@
 以下のコマンドはこのフォルダ（`apps/gcode_generator`）で実行します。
 
 ```bash
-python -m pip install numpy matplotlib
 python main.py
 ```
+
+起動時に使用中のPythonでNumPyとMatplotlibを確認し、不足分をpipで導入します。オフラインではPython・OSに適合する依存先を含むwheel一式を `apps/wheelhouse/` に配置してください。このフォルダがある場合、pipはそこからのみ取得します。
 
 ## 起動からGコード生成まで
 
