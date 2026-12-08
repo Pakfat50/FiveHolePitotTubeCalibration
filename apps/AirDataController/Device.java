@@ -15,13 +15,16 @@ final class Device implements AutoCloseable {
   final long start = System.nanoTime();
   final double[] position = new double[4];
   double[] wco;
-  volatile boolean live = true, identified, banner, fourAxes;
+  volatile boolean live = true, identified, banner;
   volatile boolean coordinateValid;
   volatile long stateAt;
   volatile String state = "接続確認中";
   volatile Device partner;
   private long simTick;
-  volatile String version = "";
+  volatile String version = "", axisReport = "", lastLine = "", readError = "";
+  volatile int reportedWidth;
+  private static final java.util.regex.Pattern AXES =
+      java.util.regex.Pattern.compile("\\[AXS:([0-9]+):([A-Z]+)\\]");
 
   Device(
       String name,
@@ -45,19 +48,24 @@ final class Device implements AutoCloseable {
         throw new IOException("USB識別情報と選択した機器が一致しません。");
       port.setComPortParameters(115200, 8, SerialPort.ONE_STOP_BIT, SerialPort.NO_PARITY);
       port.setComPortTimeouts(SerialPort.TIMEOUT_READ_SEMI_BLOCKING, 100, 1000);
-      if (dtr) port.setDTR();
+      if (!drive && dtr) port.setDTR();
       else port.clearDTR();
       if (rts) port.setRTS();
       else port.clearRTS();
       if (!port.openPort()) throw new IOException(name + " を開けません。占有・配線を確認してください。");
     }
     if (simulated && drive) {
-      banner = true;
+      line("Grbl 1.1h DEMO");
       state = "Idle";
     }
     Thread reader = new Thread(this::read, "airdata-" + name);
     reader.setDaemon(true);
     reader.start();
+    // Megaの自動リセット用DTRは、受信を開始してからアサートする。
+    if (drive && dtr && port != null && !port.setDTR()) {
+      close();
+      throw new IOException(name + " のDTRを設定できません。");
+    }
   }
 
   static String[] ports(boolean drive, boolean demo) {
@@ -80,15 +88,23 @@ final class Device implements AutoCloseable {
       }
       return;
     }
+    s = s.trim();
+    if (!s.isEmpty()) lastLine = s;
     if (s.startsWith("Grbl")) {
       banner = true;
       coordinateValid = false;
       wco = null;
+      axisReport = version = "";
+      reportedWidth = 0;
       if (identified) fault.accept("GRBL再起動");
     }
     if (s.startsWith("[VER:")) {
-      identified = true;
       version = s;
+    }
+    if (s.startsWith("[AXS:")) {
+      axisReport = s;
+      wco = null;
+      coordinateValid = false;
     }
     if (s.startsWith("<") && s.endsWith(">")) {
       String[] parts = s.substring(1, s.length() - 1).split("\\|");
@@ -102,7 +118,13 @@ final class Device implements AutoCloseable {
             Arrays.stream(field.substring(5 - (field.startsWith("WCO:") ? 1 : 0)).split(","))
                 .mapToDouble(ScanPlan::number)
                 .toArray();
-        if (values.length != 4) throw new IllegalArgumentException("4軸GRBLが必要です");
+        reportedWidth = values.length;
+        if (!supportsAxes(values.length, axisReport)) {
+          coordinateValid = false;
+          wco = null;
+          if (identified) throw new IllegalArgumentException("GRBL座標の軸数・軸順が変化しました");
+          return;
+        }
         if (field.startsWith("WCO:")) wco = values;
         else if (field.startsWith("WPos:")) work = values;
         else machine = values;
@@ -113,7 +135,6 @@ final class Device implements AutoCloseable {
       }
       if (work != null) {
         System.arraycopy(work, 0, position, 0, 4);
-        fourAxes = true;
         coordinateValid = true;
       }
     }
@@ -163,8 +184,9 @@ final class Device implements AutoCloseable {
       }
     } catch (Exception ex) {
       if (live) {
+        readError = ex.toString();
         live = false;
-        fault.accept(ex.toString());
+        fault.accept(readError);
       }
     }
   }
@@ -206,33 +228,59 @@ final class Device implements AutoCloseable {
     }
   }
 
+  static boolean supportsAxes(int width, String report) {
+    // 軸情報を出さない従来機では従来通り4座標を要求する。
+    if (report.isEmpty()) return width == 4;
+    var match = AXES.matcher(report);
+    return match.matches() && match.group(1).equals(Integer.toString(width))
+        && match.group(2).length() == width && match.group(2).startsWith("XYZA")
+        && match.group(2).chars().distinct().count() == width;
+  }
+
   void identify() throws Exception {
-    long until = System.nanoTime() + 7_000_000_000L;
-    boolean metric = false;
-    int acknowledgements = 0;
-    boolean queried = false;
+    long until = System.nanoTime() + (drive ? 15 : 7) * 1_000_000_000L;
+    boolean receivedVersion = false, requestedSettings = false, settingsDone = false;
+    String units = "";
     while (System.nanoTime() < until && live) {
-      if (drive && banner) {
-        if (!queried) {
-          write("$I\n");
-          write("$$\n");
-          queried = true;
-        }
-        write("?");
+      if (drive) {
         String s;
         while ((s = replies.poll()) != null) {
-          if (s.equals("$13=0")) metric = true;
-          if (s.equals("ok")) acknowledgements++;
+          if (s.startsWith("Grbl")) {
+            receivedVersion = requestedSettings = settingsDone = false;
+            write("$I\n");
+            units = "";
+          }
+          if (s.startsWith("[VER:")) receivedVersion = true;
+          if (s.startsWith("error:")) throw new IOException("GRBL接続確認中 " + s);
+          if (requestedSettings && s.startsWith("$13=")) units = s;
+          if (s.equals("ok") && receivedVersion) {
+            if (!requestedSettings) {
+              write("$$\n");
+              requestedSettings = true;
+            } else if (!units.isEmpty()) settingsDone = true;
+          }
         }
-        if (identified && fourAxes && metric && acknowledgements >= 2) return;
-      } else if (!drive) {
+        if (settingsDone && !units.matches("\\$13=0(?:\\.0+)?(?:\\s+\\([^)]*\\))?"))
+          throw new IOException("GRBLの報告単位を確認してください：" + units + "（必要値 $13=0）");
+        if (banner && receivedVersion && settingsDone && coordinateValid) {
+          identified = true;
+          return;
+        }
+        write("?");
+      } else {
         write("I");
         if (identified && data.received > 0) return;
       }
       Thread.sleep(200);
     }
-    throw new IOException(
-        drive ? "起動応答・$I・4軸座標・mm報告($13=0)を確認できません" : "AirDataLogger v1 の応答・計測行を確認できません");
+    if (!drive) throw new IOException("AirDataLogger v1 の応答・計測行を確認できません");
+    String last = lastLine;
+    throw new IOException("GRBL接続確認：起動応答=" + (banner ? "受信" : "未受信")
+        + "、$I=" + (version.isEmpty() ? "未受信" : version)
+        + "、設定=" + (units.isEmpty() ? "$13未受信" : units) + (settingsDone ? " (ok)" : " (未完了)")
+        + "、座標=" + reportedWidth + "軸 " + axisReport + (coordinateValid ? " 確認済" : " 作業座標未確認")
+        + "、最終受信=" + (last.isEmpty() ? "なし" : last.substring(0, Math.min(160, last.length())))
+        + (readError.isEmpty() ? "" : "、受信エラー=" + readError));
   }
 
   public synchronized void close() {

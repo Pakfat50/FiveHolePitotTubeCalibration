@@ -20,6 +20,11 @@ public class CoreTest {
   }
 
   public static void main(String[] args) throws Exception {
+    require(Device.supportsAxes(4, ""), "従来の4軸");
+    require(Device.supportsAxes(5, "[AXS:5:XYZAB]"), "先頭4軸XYZA");
+    require(!Device.supportsAxes(5, ""), "追加軸は軸順の宣言が必須");
+    require(!Device.supportsAxes(4, "[AXS:5:XYZAB]"), "報告軸数不一致");
+    require(!Device.supportsAxes(5, "[AXS:5:XYZBA]"), "A座標の取り違えを拒否");
     checkPlanTimeline();
     ScanPlan.Axis axis = new ScanPlan.Axis(.5);
     require(axis.move(10) == 10, "初回");
