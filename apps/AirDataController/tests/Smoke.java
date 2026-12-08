@@ -60,12 +60,15 @@ public class Smoke {
         () -> {
           try {
             MonitorTheme.install();
+            java.util.prefs.Preferences.userNodeForPackage(AirDataController.class).putDouble("manualFeed", 75);
             app = new AirDataController(true);
             app.setVisible(true);
           } catch (Exception e) {
             throw new RuntimeException(e);
           }
         });
+    for (JTextField feed : app.feeds)
+      if (!feed.getText().equals("75")) throw new AssertionError("保存済みの手動調整送り");
     ui(() -> app.driveOpen.doClick());
     waitFor(() -> app.drive != null && !app.busy);
     waitFor(() -> app.sensorOpen.isEnabled());
@@ -154,12 +157,33 @@ public class Smoke {
       app.readPlan(plan);
       app.unlock.doClick();
     });
-    waitFor(() -> !app.busy && app.zero[0].isEnabled());
-    for (int j = 0; j < 4; j++) {
-      final int axis = j;
-      ui(() -> app.register(axis));
-      waitFor(() -> !app.busy);
-    }
+    waitFor(() -> !app.busy && app.zeroAll.isEnabled() && app.home.isEnabled());
+    if (app.allOrigins()) throw new AssertionError("リミット中止後は原点未確定");
+    ui(() -> app.zaAlign.doClick());
+    waitFor(() -> !app.busy);
+    if (Math.abs(app.drive.coords()[2]) > .3 || Math.abs(app.drive.coords()[3]) > .3)
+      throw new AssertionError("Z・A同時実測ゼロ合わせ " + app.message.getText());
+    waitFor(() -> app.home.isEnabled() && app.zeroAll.isEnabled());
+    ui(() -> {
+      app.drive.write("G01 X2 F60\n");
+      javax.swing.Timer confirm = new javax.swing.Timer(100, event -> {
+        for (Window window : app.getOwnedWindows()) {
+          if (window instanceof JDialog dialog && dialog.isShowing()
+              && dialog.getTitle().equals("全軸を作業原点へ移動")) {
+            var panes = new java.util.ArrayList<JOptionPane>();
+            find(dialog, JOptionPane.class, panes);
+            panes.get(0).setValue(JOptionPane.OK_OPTION);
+            ((javax.swing.Timer) event.getSource()).stop();
+          }
+        }
+      });
+      confirm.start();
+      app.home.doClick();
+      confirm.stop();
+    });
+    waitFor(() -> !app.busy && app.zeroAll.isEnabled() && app.drive.coords()[0] == 0);
+    ui(() -> app.zeroAll.doClick());
+    waitFor(() -> !app.busy && app.allOrigins());
     ui(() -> app.startRun(false));
     waitFor(() -> !app.busy);
     if (app.progress.getValue() != 2) throw new AssertionError("リミット中止後の新規走査");

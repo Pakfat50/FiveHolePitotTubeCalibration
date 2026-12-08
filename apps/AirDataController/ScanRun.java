@@ -42,6 +42,7 @@ final class ScanRun {
   final double[] trim = new double[2];
   volatile boolean cancelled, paused;
   volatile String faultMessage;
+  volatile boolean limitStopped;
   volatile long resumeTime;
   private long pausedAt;
   private volatile long pausedDuration;
@@ -109,6 +110,7 @@ final class ScanRun {
   }
 
   private void stopAtLimit(SoftLimit limit) {
+    limitStopped = true;
     faultMessage = limit.getMessage();
     cancel();
   }

@@ -69,7 +69,9 @@ public final class AirDataController extends JFrame {
   FileChannel lockChannel;
   FileLock lock;
   final JPanel monitor;
-  final JButton zAlign, aAlign;
+  final JButton zaAlign, zeroAll;
+  private double manualFeed;
+  private volatile boolean limitRecoveryHome;
 
   JButton button(String text, Runnable action) {
     JButton b = new JButton(text);
@@ -124,6 +126,7 @@ public final class AirDataController extends JFrame {
     leave = prefs.getDouble("control3", .4);
     zPlay = prefs.getDouble("control4", 0);
     aPlay = prefs.getDouble("control5", 0);
+    manualFeed = prefs.getDouble("manualFeed", 60);
     correctionFeed = prefs.getDouble("correctionFeed", 60);
     limitsReady = prefs.getBoolean("limitsReady", false);
     for (int j = 0; j < 4; j++) {
@@ -276,7 +279,7 @@ public final class AirDataController extends JFrame {
       steps[j] = new JComboBox<>(new String[] {"0.01", "0.1", "1", "5", "10"});
       steps[j].setSelectedItem("1");
       manual.add(steps[j]);
-      feeds[j] = new JTextField("60");
+      feeds[j] = new JTextField(feedText(manualFeed));
       manual.add(feeds[j]);
       minus[j] = button("－", () -> jog(axis, -1));
       plus[j] = button("＋", () -> jog(axis, 1));
@@ -285,15 +288,15 @@ public final class AirDataController extends JFrame {
       manual.add(plus[j]);
       manual.add(zero[j]);
     }
-    home = button("全軸を作業原点へ移動", () -> task(() -> move(new double[4], 60)));
+    home = button("全軸を作業原点へ移動", this::returnToWorkZero);
     settings = button("装置設定", this::settings);
     JPanel manualActions = new JPanel(new FlowLayout(FlowLayout.LEFT));
     manualActions.add(home);
     manualActions.add(settings);
-    zAlign = button("Z 実測0°へ合わせる", () -> imuZero(2));
-    aAlign = button("A 実測0°へ合わせる", () -> imuZero(3));
-    manualActions.add(zAlign);
-    manualActions.add(aAlign);
+    zaAlign = button("Z・Aを実測0°へ合わせる", this::imuZero);
+    zeroAll = button("全軸の現在位置を0に設定", () -> register(0, 1, 2, 3));
+    manualActions.add(zaAlign);
+    manualActions.add(zeroAll);
     JPanel manualArea = new JPanel(new BorderLayout());
     manualArea.add(manual, BorderLayout.CENTER);
     manualArea.add(manualActions, BorderLayout.SOUTH);
@@ -437,6 +440,7 @@ public final class AirDataController extends JFrame {
   }
 
   void fault(String text) {
+    limitRecoveryHome = false;
     awaitingResetUnlock = false;
     needsReset = true;
     Arrays.fill(origins, false);
@@ -465,6 +469,7 @@ public final class AirDataController extends JFrame {
               if (old.live) old.write("\u0018");
               Arrays.fill(origins, false);
               drive = null;
+              limitRecoveryHome = false;
             } else {
               sensor = null;
               data.stop();
@@ -510,7 +515,7 @@ public final class AirDataController extends JFrame {
     long end = System.nanoTime() + 120_000_000_000L;
     while (System.nanoTime() < end) {
       if (!d.live || !d.identified) throw new IOException("GRBL接続が中断されました。");
-      if (manualMotion) checkMeasuredLimits(null, measuredAngles());
+      if (manualMotion) checkManualAngles();
       if (closing || (needsReset && !line.equals("$X"))) throw new IOException("リセットが必要です。");
       String s = d.replies.poll();
       if ("ok".equals(s)) return;
@@ -527,7 +532,7 @@ public final class AirDataController extends JFrame {
     while (System.nanoTime() < deadline) {
       drive.write("?");
       Thread.sleep(100);
-      if (manualMotion) checkMeasuredLimits(null, measuredAngles());
+      if (manualMotion) checkManualAngles();
       if (drive.state.equals("Idle") && drive.coordinateValid) return;
       if (needsReset || closing) throw new IOException("中断");
     }
@@ -557,26 +562,58 @@ public final class AirDataController extends JFrame {
   }
 
   boolean manualMotion;
+  private double[] recoveryPose;
+
+  private void checkManualAngles() throws IOException {
+    double[] pose = measuredAngles();
+    if (recoveryPose == null) {
+      checkMeasuredLimits(null, pose);
+      return;
+    }
+    for (int j = 0; j < 2; j++) {
+      double minimum = low[j + 2], maximum = high[j + 2];
+      if (pose[j] >= minimum && pose[j] <= maximum) recoveryPose[j] = pose[j];
+      double allowedMin = recoveryPose[j] < minimum ? recoveryPose[j] - tolerance : minimum;
+      double allowedMax = recoveryPose[j] > maximum ? recoveryPose[j] + tolerance : maximum;
+      if (pose[j] < allowedMin || pose[j] > allowedMax)
+        throw new ScanRun.SoftLimit("原点復帰中に" + "ZA".charAt(j) + "軸が許容範囲を超えました。");
+    }
+  }
+
   void move(double[] a, double feed) throws Exception {
+    move(a, feed, false);
+  }
+
+  private void move(double[] a, double feed, boolean recovery) throws Exception {
     double[] endpoint = a.clone();
+    double[] pose = null;
     if (sensor != null) {
-      double[] pose = measuredAngles(), previous = drive.coords();
+      pose = measuredAngles();
+      double[] previous = drive.coords();
       for (int j = 0; j < 2; j++) endpoint[j + 2] = pose[j] + (a[j + 2] - previous[j + 2]);
     }
     check(endpoint);
+    if (recovery) {
+      for (int j = 0; j < 4; j++) {
+        if (endpoint[j] < low[j] || endpoint[j] > high[j])
+          throw new ScanRun.SoftLimit("原点復帰の到達予定位置が" + "XYZA".charAt(j) + "軸の範囲外です。");
+      }
+    }
+    recoveryPose = recovery ? pose : null;
     manualMotion = sensor != null;
     try {
-    command("G21 G90 G54");
-    command(
+      command("G21 G90 G54");
+      command(
         String.format(
             Locale.ROOT, "G01 X%.6f Y%.6f Z%.6f A%.6f F%.3f", a[0], a[1], a[2], a[3], feed));
-    idle();
+      idle();
     } catch (Exception ex) {
       if (!manualMotion || closing) throw ex;
       Device motor = drive;
       String result = finishDriveReset(motor, beginDriveReset(motor));
       throw new IOException(ex.getMessage() + "　" + result, ex);
     } finally {
+      recoveryPose = null;
       manualMotion = false;
     }
   }
@@ -588,29 +625,55 @@ public final class AirDataController extends JFrame {
           double amount = ScanPlan.number(steps[axis].getSelectedItem().toString()) * sign;
           double feed = ScanPlan.number(feeds[axis].getText());
           if (feed <= 0) throw new IOException("送りは正数です。");
-          if (!origins[axis] && (Math.abs(amount) > 1 || feed > 60))
-            throw new IOException("原点未確定時は1以下、送り60以下にしてください。");
+          if (!origins[axis] && Math.abs(amount) > 1)
+            throw new IOException("原点未確定時は移動量を1以下にしてください。");
+          if (!origins[axis]) feed = Math.min(feed, 60);
           double[] a = drive.coords();
           a[axis] += amount;
           move(a, feed);
         });
   }
 
-  void register(int axis) {
-    if (run != null || needsReset) return;
-    task(
-        () -> {
-          command("G21 G90 G54");
-          command("G10 L20 P1 " + "XYZA".charAt(axis) + "0");
-          drive.coordinateValid = false;
-          drive.wco = null;
-          idle();
-          if (axis == 3) data.resetRollAnchor();
-          origins[axis] = true;
-        });
+  private static String feedText(double value) {
+    return BigDecimal.valueOf(value).stripTrailingZeros().toPlainString();
   }
 
-  void imuZero(int axis) {
+  private void returnToWorkZero() {
+    boolean recovering = !allOrigins();
+    if (recovering) {
+      if (!limitRecoveryHome) return;
+      if (JOptionPane.showConfirmDialog(this,
+          "停止後の原点は未確定です。表示中のGRBL作業座標を基準に全軸を0へ移動します。\n"
+              + "表示座標と装置の位置を確認してから実行してください。",
+          "全軸を作業原点へ移動", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE)
+          != JOptionPane.OK_OPTION) return;
+    }
+    task(() -> move(new double[4], 60, recovering));
+  }
+
+  void register(int... axes) {
+    if (run != null || needsReset) return;
+    task(() -> {
+      StringBuilder command = new StringBuilder("G10 L20 P1");
+      for (int axis : axes) {
+        origins[axis] = false;
+        command.append(' ').append("XYZA".charAt(axis)).append('0');
+      }
+      command("G21 G90 G54");
+      command(command.toString());
+      drive.coordinateValid = false;
+      drive.wco = null;
+      idle();
+      for (int axis : axes) {
+        if (axis == 3) data.resetRollAnchor();
+        origins[axis] = true;
+      }
+      if (allOrigins()) limitRecoveryHome = false;
+      status(axes.length == 4 ? "全軸の現在位置を0に登録しました。" : "現在位置を0に登録しました。");
+    });
+  }
+
+  void imuZero() {
     if (run != null || needsReset) return;
     task(
         () -> {
@@ -628,12 +691,20 @@ public final class AirDataController extends JFrame {
               Thread.sleep(50);
               continue;
             }
-            double e = axis == 2 ? -p[0] : ScanPlan.angleError(0, p[1]);
-            if (Math.abs(e) > 30) throw new IOException("実測0°合わせは±30°以内から行ってください。");
-            if (Math.abs(e) <= tolerance) return;
+            double zError = -p[0];
+            double aError = ScanPlan.angleError(0, p[1]);
+            if (Math.abs(zError) > 30 || Math.abs(aError) > 30)
+              throw new IOException("Z・Aの実測角が両方とも±30°以内の位置から行ってください。");
+            boolean adjustZ = Math.abs(zError) > tolerance;
+            boolean adjustA = Math.abs(aError) > tolerance;
+            if (!adjustZ && !adjustA) {
+              status("Z・Aの実測0°合わせが完了しました。");
+              return;
+            }
             if (moves == 3) break;
             double[] a = drive.coords();
-            a[axis] += e;
+            if (adjustZ) a[2] += zError;
+            if (adjustA) a[3] += aError;
             move(a, 30);
             moves++;
             since = System.nanoTime();
@@ -889,10 +960,13 @@ public final class AirDataController extends JFrame {
       planPreview.setCompletedPoints(0);
       showTarget(Double.NaN, Double.NaN);
     });
-    status("G-Code中止：" + reason + "　" + finishDriveReset(motor, recovery));
+    String result = finishDriveReset(motor, recovery);
+    limitRecoveryHome = r.limitStopped && drive == motor && awaitingResetUnlock;
+    status("G-Code中止：" + reason + "　" + result);
   }
 
   private String beginDriveReset(Device motor) {
+    limitRecoveryHome = false;
     awaitingResetUnlock = false;
     needsReset = true;
     Arrays.fill(origins, false);
@@ -1039,9 +1113,9 @@ public final class AirDataController extends JFrame {
       plus[j].setEnabled(ready);
       zero[j].setEnabled(ready);
     }
-    zAlign.setEnabled(ready && sensor != null);
-    aAlign.setEnabled(ready && sensor != null);
-    home.setEnabled(ready && allOrigins());
+    zaAlign.setEnabled(ready && sensor != null && sensor.live);
+    zeroAll.setEnabled(ready);
+    home.setEnabled(ready && limitsReady && (allOrigins() || limitRecoveryHome));
     driveOpen.setText(drive == null ? "開く" : "閉じる");
     sensorOpen.setText(sensor == null ? "開く" : "閉じる");
     driveOpen.setEnabled(!busy && run == null);
@@ -1123,9 +1197,9 @@ public final class AirDataController extends JFrame {
     }
     String[] names = {
       "到達許容偏差 [°]", "静定窓 [秒]", "静止開始全幅 [°]", "静止解除全幅 [°]", "Z 推定バックラッシュ [°]", "A 推定バックラッシュ [°]",
-      "自動試験の微調整 Feedrate [単位/min]"
+      "自動試験の微調整 Feedrate [単位/min]", "手動調整の既定送り [単位/min]"
     };
-    double[] values = {tolerance, window, enter, leave, zPlay, aPlay, correctionFeed};
+    double[] values = {tolerance, window, enter, leave, zPlay, aPlay, correctionFeed, manualFeed};
     for (int i = 0; i < names.length; i++) {
       p.add(new JLabel(names[i]));
       JTextField t = new JTextField("" + values[i]);
@@ -1153,6 +1227,7 @@ public final class AirDataController extends JFrame {
           || a[12] < 0
           || a[13] < 0
           || a[14] < 0.000001) throw new IOException("静定・補正設定を確認してください。");
+      if (a[15] <= 0) throw new IOException("手動調整の既定送りは正数にしてください。");
       for (int j = 0; j < 4; j++) {
         low[j] = a[j * 2];
         high[j] = a[j * 2 + 1];
@@ -1166,6 +1241,9 @@ public final class AirDataController extends JFrame {
       zPlay = a[12];
       aPlay = a[13];
       correctionFeed = a[14];
+      manualFeed = a[15];
+      prefs.putDouble("manualFeed", manualFeed);
+      for (JTextField feed : feeds) feed.setText(feedText(manualFeed));
       prefs.putDouble("correctionFeed", correctionFeed);
       limitsReady = true;
       prefs.putBoolean("limitsReady", true);
