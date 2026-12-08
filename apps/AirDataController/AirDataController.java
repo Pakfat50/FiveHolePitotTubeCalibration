@@ -25,6 +25,7 @@ public final class AirDataController extends JFrame {
   volatile Device drive, sensor;
   volatile ScanRun run;
   volatile boolean busy, closing, needsReset, resetVerificationPending;
+  volatile boolean awaitingResetUnlock;
   final boolean[] origins = new boolean[4];
   final double[] low = new double[4], high = new double[4];
   final JLabel message = new JLabel("COMポートを選択してください。"), pose = new JLabel("IMU —");
@@ -165,8 +166,12 @@ public final class AirDataController extends JFrame {
             () ->
                 task(
                     () -> {
-                      command("$X");
+                      Device motor = drive;
+                      if (!canUnlock(motor)) throw new IOException("GRBLの停止状態を確認してください。");
+                      if (motor.state.startsWith("Alarm")) command("$X");
+                      awaitingResetUnlock = false;
                       needsReset = false;
+                      status("アンロックしました。各軸の原点を確認してください。");
                     }));
     reset = button("リセット", this::resetDrive);
     ports.add(new JLabel("GRBL"));
@@ -432,6 +437,7 @@ public final class AirDataController extends JFrame {
   }
 
   void fault(String text) {
+    awaitingResetUnlock = false;
     needsReset = true;
     Arrays.fill(origins, false);
     ScanRun active = run;
@@ -484,6 +490,7 @@ public final class AirDataController extends JFrame {
             d.identify();
             if (motor) {
               drive = d;
+              awaitingResetUnlock = false;
               needsReset = false;
               Arrays.fill(origins, false);
             } else sensor = d;
@@ -886,6 +893,7 @@ public final class AirDataController extends JFrame {
   }
 
   private String beginDriveReset(Device motor) {
+    awaitingResetUnlock = false;
     needsReset = true;
     Arrays.fill(origins, false);
     try {
@@ -902,7 +910,7 @@ public final class AirDataController extends JFrame {
         motor.identify();
         if (!(motor.state.equals("Idle") || motor.state.startsWith("Alarm")))
           throw new IOException("GRBL状態 " + motor.state);
-        needsReset = false;
+        awaitingResetUnlock = true;
       } catch (Exception verifyError) {
         recovery = verifyError.toString();
       }
@@ -912,8 +920,14 @@ public final class AirDataController extends JFrame {
       drive = null;
       return "GRBL停止未確認。装置を確認して再接続してください。 " + recovery;
     }
-    return motor.state.startsWith("Alarm")
-        ? "アンロックし、原点を確認してください。" : "原点を確認してください。";
+    return "アンロックし、原点を確認してください。";
+  }
+
+  private boolean canUnlock(Device motor) {
+    if (motor == null || !motor.live || !motor.identified
+        || System.nanoTime() - motor.stateAt >= 1_000_000_000L) return false;
+    String state = motor.state;
+    return state.startsWith("Alarm") || (awaitingResetUnlock && state.equals("Idle"));
   }
 
   void showTarget(double pitch, double roll) {
@@ -1035,7 +1049,7 @@ public final class AirDataController extends JFrame {
     drivePort.setEnabled(drive == null && !busy);
     sensorPort.setEnabled(sensor == null && !busy);
     reset.setEnabled(connected);
-    unlock.setEnabled(connected && !busy && drive.state.startsWith("Alarm"));
+    unlock.setEnabled(connected && !busy && run == null && canUnlock(drive));
     play.setEnabled(
         run != null
             ? !run.cancelled && run.paused

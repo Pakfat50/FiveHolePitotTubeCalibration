@@ -165,14 +165,18 @@ public class Smoke {
     if (app.progress.getValue() != 2) throw new AssertionError("リミット中止後の新規走査");
     ui(
         () -> {
-          app.resetDrive();
+          app.reset.doClick();
+          app.drive.state = "Idle";  // リセット後すぐにIdleを報告する実機を再現する。
           app.tabs.setSelectedIndex(0);
         });
     waitFor(() -> !app.resetVerificationPending && app.unlock.isEnabled() && app.drive.identified);
-    if (app.allOrigins()) throw new AssertionError("リセット原点失効");
+    if (!app.drive.state.equals("Idle") || app.allOrigins() || app.minus[0].isEnabled())
+      throw new AssertionError("Idle復帰後もアンロックを待ち、原点を未確定にする");
     shot(args[0] + "/actual_reset.png");
     ui(() -> app.unlock.doClick());
     waitFor(() -> !app.busy && app.minus[0].isEnabled());
+    if (app.unlock.isEnabled() || app.allOrigins())
+      throw new AssertionError("Idleでのアンロック後は手動操作と原点登録を許可");
     // 受信停止を模擬。閉じた機器を「閉じる」と表示したままにしない。
     app.drive.close();
     waitFor(() -> app.drive == null && app.driveOpen.getText().equals("開く") && app.driveOpen.isEnabled());
