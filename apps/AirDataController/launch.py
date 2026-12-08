@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 
@@ -11,6 +12,9 @@ def java_candidates(root):
     if home := os.environ.get('JAVA_HOME'):
         yield Path(home) / 'bin' / binary
     yield root / 'jdk' / 'bin' / binary
+    yield from sorted((root / 'jdk').glob(f'*/bin/{binary}'))
+    if os.name == 'nt':
+        yield from sorted((Path.home() / '.jdks').glob('*/bin/java.exe'))
     for directory in os.get_exec_path():
         if directory:
             yield Path(directory.strip('"')) / binary
@@ -38,13 +42,34 @@ def find_java(root):
         version = re.search(rb'^javac (\d+)', probe.stdout, re.MULTILINE)
         if probe.returncode == 0 and version and int(version[1]) >= 17:
             return candidate.absolute()
-    raise RuntimeError('JDK 17以上が見つかりません。JDKを ' + str(root / 'jdk')
-                       + ' に展開し、binフォルダが直下にある状態で再度起動してください。')
+    return None
+
+
+def setup_java(root):
+    if java := find_java(root):
+        return java
+
+    offline_help = (f'オフラインの場合はWindows用JDK 17以上のZIPを {root / "jdk"} '
+                    'に展開し、start.bat を再実行してください。')
+    winget = shutil.which('winget') if os.name == 'nt' else None
+    if winget:
+        print('JDKが見つからないため、WinGetでEclipse Temurin JDK 21を導入します。', flush=True)
+        result = subprocess.run([
+            winget, 'install', '--id', 'EclipseAdoptium.Temurin.21.JDK', '--exact',
+            '--source', 'winget', '--accept-source-agreements', '--accept-package-agreements',
+        ])
+        if java := find_java(root):
+            return java
+        raise RuntimeError(f'WinGet実行後もJDKを検出できません（終了コード {result.returncode}）。'
+                           '上のWinGetのメッセージを確認してください。\n' + offline_help)
+    reason = 'WinGetが利用できません。' if os.name == 'nt' else 'JDK 17以上を導入してください。'
+    raise RuntimeError('JDK 17以上が見つかりません。' + reason
+                       + ('\n' + offline_help if os.name == 'nt' else ''))
 
 
 def main():
     root = Path(__file__).resolve().parent
-    java = find_java(root)
+    java = setup_java(root)
     jar = Path(os.environ.get('AIRDATA_SERIAL_JAR', str(root / 'lib' / 'jSerialComm-2.11.0.jar')))
     if not jar.is_file():
         raise RuntimeError(f'jSerialComm-2.11.0.jarを配置してください\n{jar}\nREADME.mdを参照してください。')

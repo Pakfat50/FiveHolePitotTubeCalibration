@@ -6,12 +6,12 @@
 
 Windows 11ではPython 3.10以上とJDK 17以上を使用する。Java Swingで構成し、計測画面の描画・較正換算は既存MonitorのJavaコードを取り込んだ。Pythonは生成アプリとの相互起動とJavaのビルド起動に用いる。
 
-1. JDK 17以上を用意する。Windowsの標準インストール先にあるJDKは自動検出する。オフラインPCでは、Windows用JDKをこのフォルダの `jdk/` に展開し、`jdk/bin/java.exe` があることを確認する。
+1. オンラインのWindows 11では、利用可能なJDKがなければ起動時にWinGetでEclipse Temurin JDK 21を導入する。インストーラーの権限確認が出たら内容を確認する。オフラインPCではWindows用JDK 17以上のZIPをこのフォルダの `jdk/` に展開する。`jdk/bin/java.exe` と `jdk/jdk-21…/bin/java.exe` のどちらも検出できる。
 2. [jSerialComm 2.11.0](https://repo.maven.apache.org/maven2/com/fazecast/jSerialComm/2.11.0/jSerialComm-2.11.0.jar)をブラウザで取得し、このフォルダの`lib/jSerialComm-2.11.0.jar`へ配置する。SHA-256は`c61e6b567c395d5e35d942806998e45b296658cc14d24c1abb410ed0785ba6cd`。`AIRDATA_SERIAL_JAR`で別の配置先も指定できる。
-3. `start.bat` を実行する。初回から `JAVA_HOME`、同梱の `jdk/`、`PATH`、Windowsの標準インストール先の順に候補を調べ、コンパイラが動作するJDK 17以上を使って起動する。Windowsの環境変数を手動で編集する必要はない。関連アプリからの起動や `python launch.py` でも同じ自動検出を使用する。
+3. `start.bat` を実行する。初回から `JAVA_HOME`、同梱の `jdk/`、ユーザーフォルダの `.jdks/`、`PATH`、Windowsの標準インストール先の順に候補を調べ、コンパイラが動作するJDK 17以上を使って起動する。Windowsの環境変数を手動で編集する必要はない。関連アプリからの起動や `python launch.py` でも同じ自動検出を使用する。
 4. 画面のみ確認する場合は`python launch.py --demo`で起動する。模擬接続と表示し、実ポートを列挙しない。
 
-jarとJDKは事前に取得してオフラインPCへ転送できる。起動時のダウンロードは行わない。アプリ間の通知はユーザー別の `.fivehole-calibration` を使い、未保存ログはその中の `unsaved` に保持する。保存したデータの既定フォルダはリポジトリ内の [data/](../../data/) とする。装置設定はJava Preferencesに保存する。
+jarとJDKは事前に取得してオフラインPCへ転送できる。利用できるJDKを検出した場合、WinGetの実行は省略する。アプリ間の通知はユーザー別の `.fivehole-calibration` を使い、未保存ログはその中の `unsaved` に保持する。保存したデータの既定フォルダはリポジトリ内の [data/](../../data/) とする。装置設定はJava Preferencesに保存する。
 
 ## 関連アプリ
 
