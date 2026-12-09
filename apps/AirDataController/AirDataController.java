@@ -546,18 +546,14 @@ public final class AirDataController extends JFrame {
   void check(double[] a) throws IOException {
     if (!limitsReady) throw new IOException("装置設定で各軸の可動範囲を確定してください。");
     for (int j = 0; j < 4; j++)
-      if (origins[j] && (a[j] < low[j] || a[j] > high[j]))
-        throw new ScanRun.SoftLimit("" + "XYZA".charAt(j) + "軸ソフトリミット　" + a[j]);
+      if (origins[j]) checkDeviceAxis(j, a[j], low[j], high[j]);
   }
 
-  // 自動走査中は装置設定と計画の両方を実測角に適用する。
-  void checkMeasuredLimits(ScanPlan activePlan, double[] pose) throws IOException {
-    for (int j = 0; j < 2; j++) {
-      boolean outsideDevice = origins[j + 2] && (pose[j] < low[j + 2] || pose[j] > high[j + 2]);
-      boolean outsidePlan = activePlan != null && (pose[j] < activePlan.low[j] || pose[j] > activePlan.high[j]);
-      if (outsideDevice || outsidePlan)
-        throw new ScanRun.SoftLimit("ZA".charAt(j) + "軸 IMUソフトリミット " + pose[j] + "°");
-    }
+  static void checkDeviceAxis(int axis, double value, double minimum, double maximum)
+      throws ScanRun.SoftLimit {
+    if (value < minimum || value > maximum)
+      throw new ScanRun.SoftLimit("XYZA".charAt(axis) + "軸 装置ソフトリミット " + value
+          + "（設定範囲 " + minimum + " ～ " + maximum + "）");
   }
 
   double[] measuredAngles() throws IOException {
@@ -571,7 +567,8 @@ public final class AirDataController extends JFrame {
   private void checkManualAngles() throws IOException {
     double[] pose = measuredAngles();
     if (recoveryPose == null) {
-      checkMeasuredLimits(null, pose);
+      for (int j = 0; j < 2; j++)
+        if (origins[j + 2]) checkDeviceAxis(j + 2, pose[j], low[j + 2], high[j + 2]);
       return;
     }
     for (int j = 0; j < 2; j++) {
@@ -896,14 +893,12 @@ public final class AirDataController extends JFrame {
                     public void checkAxes(double[] a) throws IOException {
                       double[] pose = measuredAngles();
                       check(new double[] {a[0], a[1], pose[0], pose[1]});
-                      AirDataController.this.checkMeasuredLimits(plan, pose);
                     }
 
                     public void checkMeasuredLimits() throws IOException {
                       double[] pose = measuredAngles();
                       double[] position = drive.coords();
                       check(new double[] {position[0], position[1], pose[0], pose[1]});
-                      AirDataController.this.checkMeasuredLimits(plan, pose);
                     }
 
                     public String externalHold(long resumeTime) {

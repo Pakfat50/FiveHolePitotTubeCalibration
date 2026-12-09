@@ -50,6 +50,24 @@ public class CoreTest {
     rowA = String.format(java.util.Locale.ROOT, format, -179, 20).getBytes(java.nio.charset.StandardCharsets.US_ASCII);
     imu.accept(rowA, rowA.length);
     require(imu.limitPose(950)[1] == 541, "補正指令の累積と独立した実測角");
+    String plan90 = "; CAM_LIMITS -45 45 -90 90\nG21\nG90\nG94\nG01 X0 Y0 Z0 A90 F1000\nG04 P3\n";
+    ScanPlan.readText(plan90);
+    try {
+      ScanPlan.readText(plan90.replace("A90 F", "A90.01 F"));
+      throw new AssertionError("読込時に計画範囲外を検出");
+    } catch (java.io.IOException expected) {
+      require(expected.getMessage().contains("回転可動範囲外"), "計画の上限で拒否");
+    }
+    for (double roll : new double[]{-185, -90.01, 90.010002, 185})
+      AirDataController.checkDeviceAxis(3, roll, -185, 185);
+    for (double roll : new double[]{-185.01, 185.01}) {
+      try {
+        AirDataController.checkDeviceAxis(3, roll, -185, 185);
+        throw new AssertionError("装置範囲外を検出");
+      } catch (ScanRun.SoftLimit expected) {
+        require(expected.getMessage().contains("A軸"), "超過した軸を表示");
+      }
+    }
     checkPlanTimeline();
     checkEarlyCorrection();
     String[] feeds = {"120", "80", "30", "未入力"};

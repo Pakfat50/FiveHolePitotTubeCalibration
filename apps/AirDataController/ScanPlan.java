@@ -20,8 +20,6 @@ final class ScanPlan {
   final List<Integer> sourceLines = new ArrayList<>();
   final List<String> init = new ArrayList<>();
   final List<Point> points = new ArrayList<>();
-  final double[] low = {-Double.MAX_VALUE, -Double.MAX_VALUE};
-  final double[] high = {Double.MAX_VALUE, Double.MAX_VALUE};
   static final Pattern MOVE = Pattern.compile("G0?1 X(\\S+) Y(\\S+) Z(\\S+) A(\\S+) F(\\S+)");
   static final Pattern HOLD = Pattern.compile("G0?4 P(\\S+)");
 
@@ -38,6 +36,8 @@ final class ScanPlan {
   static ScanPlan readText(String source) throws IOException {
     ScanPlan p = new ScanPlan();
     List<String> lines = new ArrayList<>();
+    final double[] low = {-Double.MAX_VALUE, -Double.MAX_VALUE};
+    final double[] high = {Double.MAX_VALUE, Double.MAX_VALUE};
     boolean limits = false;
     int sourceLine = -1;
     for (String raw : source.split("\\R", -1)) {
@@ -47,9 +47,9 @@ final class ScanPlan {
         String[] f = s.split("\\s+");
         if (f.length != 6 || limits) throw new IOException("CAM_LIMITS の形式が不正です。");
         for (int j = 0; j < 2; j++) {
-          p.low[j] = number(f[2 + 2 * j]);
-          p.high[j] = number(f[3 + 2 * j]);
-          if (p.low[j] > p.high[j]) throw new IOException("回転軸の上下限が逆です。");
+          low[j] = number(f[2 + 2 * j]);
+          high[j] = number(f[3 + 2 * j]);
+          if (low[j] > high[j]) throw new IOException("回転軸の上下限が逆です。");
         }
         limits = true;
       }
@@ -76,7 +76,7 @@ final class ScanPlan {
       if (f <= 0 || t < 0 || Math.abs(a[2]) >= 90)
         throw new IOException("送り・保持時間またはIMUのピッチ観測範囲外です。");
       for (int j = 0; j < 2; j++)
-        if (a[2 + j] < p.low[j] || a[2 + j] > p.high[j]) throw new IOException("回転可動範囲外です。");
+        if (a[2 + j] < low[j] || a[2 + j] > high[j]) throw new IOException("回転可動範囲外です。");
       p.points.add(new Point(a, f, t));
     }
     return p;
