@@ -37,9 +37,29 @@ final class ScanSamples {
   private boolean still;
   private int matches;
   private long qualified;
+  private static final int REQUIRED_SAMPLES = 10;
+  private final int[] outsideCount = new int[2];
+  private final double[] outsideError = new double[2];
+
+  // 符号付きの連続回数。閾値内・反対側・静止解除でそれまでの回数を破棄する。
+  private void trackOutside(int axis, double deviation) {
+    int direction = Math.abs(deviation) > error ? (int) Math.signum(deviation) : 0;
+    int count = outsideCount[axis];
+    outsideCount[axis] = direction == 0 ? 0
+        : direction * Math.min(REQUIRED_SAMPLES, Math.max(0, direction * count) + 1);
+    outsideError[axis] = deviation;
+  }
+
+  synchronized double[] earlyCorrection() {
+    boolean pitch = Math.abs(outsideCount[0]) == REQUIRED_SAMPLES;
+    boolean roll = Math.abs(outsideCount[1]) == REQUIRED_SAMPLES;
+    if (!pitch && !roll) return null;
+    return new double[]{pitch ? outsideError[0] : 0, roll ? outsideError[1] : 0};
+  }
 
   synchronized void gate(
       long start, long width, double on, double off, double tol, double z, double a) {
+    Arrays.fill(outsideCount, 0);
     gateStart = start;
     gateWidth = width;
     enter = on;
@@ -102,6 +122,7 @@ final class ScanSamples {
     }
     boolean gap = time <= lastSample || time - lastSample > 50_000_000L;
     if (gap) {
+      Arrays.fill(outsideCount, 0);
       recent.clear();
       still = false;
       matches = 0;
@@ -122,13 +143,17 @@ final class ScanSamples {
     if (gateStart > 0 && time >= gateStart) {
       double[] pose = stable(gateStart, gateWidth, still ? Math.nextDown(leave) : enter);
       still = pose != null;
+      double pitchError = still ? targetZ - pose[0] : 0;
+      double rollError = still ? ScanPlan.angleError(targetA, pose[1]) : 0;
+      trackOutside(0, ambiguous ? 0 : pitchError);
+      trackOutside(1, ambiguous ? 0 : rollError);
       // 保持ONを記録するイベント自体で、すでに成立した静止判定を解除しない。
       // 境界時刻のサンプルは下の戻り値で引き続きログ採用から除外する。
       if ((!ambiguous || qualified != 0)
           && still
-          && Math.abs(targetZ - pose[0]) <= error
-          && Math.abs(ScanPlan.angleError(targetA, pose[1])) <= error) {
-        if (++matches == 10) qualified = time;
+          && Math.abs(pitchError) <= error
+          && Math.abs(rollError) <= error) {
+        if (++matches == REQUIRED_SAMPLES) qualified = time;
       } else {
         matches = 0;
         qualified = 0;

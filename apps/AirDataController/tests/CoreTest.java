@@ -19,6 +19,23 @@ public class CoreTest {
     require(timeline.get(3).time() == 4 && timeline.get(3).point() == 2, "第2点の保持完了");
   }
 
+  private static void checkEarlyCorrection() {
+    ScanSamples samples = new ScanSamples();
+    long base = 1_000_000_000L;
+    samples.requestClock(base);
+    samples.clock(0, base);
+    samples.gate(base, 20_000_000L, .2, .4, .2, 0, -179.9);
+    for (int i = 1; i <= 11; i++)
+      samples.add(i * 10, .25, 179.95, base + i * 10_000_000L);
+    require(samples.earlyCorrection() == null, "静止した範囲外9回では補正しない");
+    samples.add(120, .25, 179.95, base + 120_000_000L);
+    double[] correction = samples.earlyCorrection();
+    require(correction != null && correction[0] == -.25 && correction[1] == 0,
+        "同方向10回で該当軸だけを補正し、ロールの折り返しを扱う");
+    samples.add(200, .25, 179.95, base + 200_000_000L);
+    require(samples.earlyCorrection() == null, "欠測で連続回数を破棄");
+  }
+
   public static void main(String[] args) throws Exception {
     require(Device.supportsAxes(4, ""), "従来の4軸");
     require(Device.supportsAxes(5, "[AXS:5:XYZAB]"), "先頭4軸XYZA");
@@ -34,6 +51,7 @@ public class CoreTest {
     imu.accept(rowA, rowA.length);
     require(imu.limitPose(950)[1] == 541, "補正指令の累積と独立した実測角");
     checkPlanTimeline();
+    checkEarlyCorrection();
     String[] feeds = {"120", "80", "30", "未入力"};
     require(AirDataController.workZeroFeed(new double[]{-3, 4, 0, 0}, feeds) == 80,
         "同時復帰では移動軸の最小の手動送りを使用");

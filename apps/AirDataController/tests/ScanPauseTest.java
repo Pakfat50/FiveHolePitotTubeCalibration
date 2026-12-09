@@ -70,7 +70,7 @@ public class ScanPauseTest implements ScanRun.Link {
         // 第2点で未達を繰り返し、スキップ後に第1点の補正へ戻る。
         return new double[]{point.axes[2] - (pointId == 2 ? 1 : 0), point.axes[3]};
       }
-      @Override String hold() { return null; }
+      @Override HoldRetry hold() { return null; }
     };
     run.run();
     if (!sent.contains("G01 X1.000000 Y-1.000000 Z11.600000 A18.600000 F60.000000\n")

@@ -248,8 +248,10 @@ class ScanRun {
     return null;
   }
 
+  record HoldRetry(String reason, double[] correction) {}
+
   /** 一時停止からの再開時は、連続10サンプルと保持時間を最初から確認する。 */
-  String hold() throws Exception {
+  HoldRetry hold() throws Exception {
     long since = System.nanoTime();
     data.scan.gate(since, window, enter, leave, tolerance, point.axes[2], point.axes[3]);
     long start = 0, qualification = 0;
@@ -271,9 +273,12 @@ class ScanRun {
               link.status("較正点 " + pointId + "/" + plan.points.size() + "　静定保持");
             } else if (start != 0 && current != qualification) {
               data.scan.mark(fields(false));
-              return "保持中に静止・到達条件を逸脱";
-            } else if (start == 0 && System.nanoTime() - since > 10_000_000_000L) {
-              return "保持条件未成立";
+              return new HoldRetry("保持中に静止・到達条件を逸脱", null);
+            } else if (start == 0) {
+              double[] correction = data.scan.earlyCorrection();
+              if (correction != null) return new HoldRetry("静止位置が到達範囲外", correction);
+              if (System.nanoTime() - since > 10_000_000_000L)
+                return new HoldRetry("保持条件未成立", null);
             }
             if (start != 0 && (data.scan.lastSample - start) * 1e-9 >= point.hold) {
               data.scan.mark(fields(false));
@@ -344,10 +349,15 @@ class ScanRun {
           } else {
             link.sourceLine(moveLine, true);
             link.sourceLine(holdLine, false);
-            reason = hold();
-            if (reason == null) {
+            HoldRetry retry = hold();
+            if (retry == null) {
               System.arraycopy(trim, 0, settledTrim, 0, trim.length);
               break;
+            }
+            reason = retry.reason();
+            if (retry.correction() != null) {
+              for (int j = 0; j < trim.length; j++) trim[j] += retry.correction()[j];
+              moveNeeded = true;
             }
           }
         }
