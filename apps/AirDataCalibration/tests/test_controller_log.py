@@ -26,9 +26,33 @@ class ControllerLogTest(unittest.TestCase):
         rows = self.block()
         rows[45:55, 6] = 0
         rows[55:, 7] = 2
+        rows[55:, [1, 8]] = 5
         points, intervals = self.analyze(rows)
         self.assertEqual(intervals, [(0, 45), (55, 100)])
         self.assertEqual(len(points), 2)
+
+    def test_longest_hold_for_repeated_target(self):
+        rows = self.block()
+        rows[30:40, 6] = 0
+        rows[40:, 7] = 2
+        rows[:30, 9] = 180
+        rows[40:, 9] = -180
+        rows[:, 2] = -179.9
+        rows[:30, 3] = 20
+        rows[40:, 3] = 27
+        points, intervals = self.analyze(rows)
+        self.assertEqual(intervals, [(40, 100)])
+        self.assertEqual(points[0]['total_Pa'], 27)
+
+        rows[40:, 2] = -179
+        self.assertEqual(self.analyze(rows)[1], [(0, 30)])
+
+    def test_longest_legacy_hold_with_small_angle_variation(self):
+        rows = self.block()[:, :6]
+        rows[30:40, 3] = np.nan
+        rows[:30, 1] = 0.1
+        rows[40:, 1] = 0.2
+        self.assertEqual(self.analyze(rows)[1], [(40, 100)])
 
     def test_roll_wrap_and_legacy(self):
         rows = self.block()

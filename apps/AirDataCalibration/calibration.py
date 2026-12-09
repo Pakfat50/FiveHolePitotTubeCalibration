@@ -42,11 +42,10 @@ def stable_points(path, qref, width, min_sec, trim):
 
 
 def analyze_intervals(raw, path, qref, width, min_sec, trim, target_tol=0.3):
-    """平均値と使用した行の半開区間を返す。角度の展開は作業コピーで行う。"""
+    """同じ姿勢で最も長い有効区間の平均値と使用した行の半開区間を返す。"""
     data = raw[:, :6].copy()
     marked = raw.shape[1] >= 8
-    points = []
-    intervals = []
+    candidates = []
     start = 0
     def finish(end):
         block = data[start:end]
@@ -65,10 +64,13 @@ def analyze_intervals(raw, path, qref, width, min_sec, trim, target_tol=0.3):
         if total<=0 or abs(pitch)>=90:
             return
         alpha,beta = flow_angles(pitch,roll)
-        intervals.append((start+first,start+last))
-        points.append(dict(file=str(path),start_ms=b[0,0],end_ms=b[-1,0],n=len(b),
-                           pitch_deg=pitch,roll_deg=(roll+180)%360-180,alpha_deg=alpha,beta_deg=beta,
-                           total_Pa=total,aoa_Pa=aoa,aos_Pa=aos,qref_Pa=qref))
+        roll = (roll+180)%360-180
+        point = dict(file=str(path),start_ms=b[0,0],end_ms=b[-1,0],n=len(b),
+                     pitch_deg=pitch,roll_deg=roll,alpha_deg=alpha,beta_deg=beta,
+                     total_Pa=total,aoa_Pa=aoa,aos_Pa=aos,qref_Pa=qref)
+        angle = (round(z, 6), round((a+180)%360-180, 6)) if marked else (pitch, roll)
+        duration = block[-1,0]-block[0,0]
+        candidates.append((duration, (start+first,start+last), angle, point))
     # 欠測や時刻断絶をまたいで別姿勢を連結しない。
     for i,row in enumerate(data):
         if (marked and (raw[i,6] != 1 or not np.isfinite(raw[i,7]))) or not np.isfinite(row).all():
@@ -76,7 +78,7 @@ def analyze_intervals(raw, path, qref, width, min_sec, trim, target_tol=0.3):
             start=i+1
             continue
         if i>start and (not (0 < row[0]-data[i-1,0] <= 50) or
-                        (marked and raw[i,7] != raw[i-1,7])):
+                        (marked and not np.array_equal(raw[i,7:10], raw[i-1,7:10]))):
             finish(i)
             start=i
         if i==start:
@@ -91,7 +93,21 @@ def analyze_intervals(raw, path, qref, width, min_sec, trim, target_tol=0.3):
         else:
             low,high=lo,hi
     finish(len(data))
-    return points, intervals
+    # 長い順に採用する。同じ長さの場合は先に記録された区間を優先する。
+    selected = []
+    target_angles = set()
+    for candidate in sorted(candidates, key=lambda item: -item[0]):
+        _, _, angle, _ = candidate
+        if marked:
+            if angle in target_angles:
+                continue
+            target_angles.add(angle)
+        elif any(abs(angle[0]-kept[2][0]) <= width
+                 and abs((angle[1]-kept[2][1]+180)%360-180) <= width for kept in selected):
+            continue
+        selected.append(candidate)
+    selected.sort(key=lambda item: item[1])
+    return [item[3] for item in selected], [item[1] for item in selected]
 
 
 def basis(a,s):
