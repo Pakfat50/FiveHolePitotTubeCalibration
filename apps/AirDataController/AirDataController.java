@@ -176,7 +176,8 @@ public final class AirDataController extends JFrame {
                       if (motor.state.startsWith("Alarm")) command("$X");
                       awaitingResetUnlock = false;
                       needsReset = false;
-                      status("アンロックしました。各軸の原点を確認してください。");
+                      status(allOrigins() ? "アンロックしました。登録済みの作業原点を使用します。"
+                          : "アンロックしました。未確定の軸は原点を登録してください。");
                     }));
     reset = button("リセット", this::resetDrive);
     ports.add(new JLabel("GRBL"));
@@ -445,7 +446,8 @@ public final class AirDataController extends JFrame {
     limitRecoveryHome = false;
     awaitingResetUnlock = false;
     needsReset = true;
-    Arrays.fill(origins, false);
+    if (text.startsWith("GRBL再起動") || (text.startsWith("ALARM:") && !text.trim().equals("ALARM:2")))
+      Arrays.fill(origins, false);
     ScanRun active = run;
     Device motor = drive;
     if (active != null) {
@@ -650,7 +652,8 @@ public final class AirDataController extends JFrame {
           "全軸を作業原点へ移動", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE)
           != JOptionPane.OK_OPTION) return;
     }
-    task(() -> move(new double[4], 60, recovering));
+    boolean recoveryMove = limitRecoveryHome;
+    task(() -> move(new double[4], 60, recoveryMove));
   }
 
   void register(int... axes) {
@@ -971,7 +974,6 @@ public final class AirDataController extends JFrame {
     limitRecoveryHome = false;
     awaitingResetUnlock = false;
     needsReset = true;
-    Arrays.fill(origins, false);
     try {
       motor.resetForIdentification();
       return null;
@@ -993,10 +995,11 @@ public final class AirDataController extends JFrame {
     }
     if (recovery != null) {
       motor.close();
+      Arrays.fill(origins, false);
       drive = null;
       return "GRBL停止未確認。装置を確認して再接続してください。 " + recovery;
     }
-    return "アンロックし、原点を確認してください。";
+    return "アンロックしてください。";
   }
 
   private boolean canUnlock(Device motor) {

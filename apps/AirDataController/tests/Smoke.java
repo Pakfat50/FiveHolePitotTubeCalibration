@@ -148,7 +148,7 @@ public class Smoke {
     waitFor(() -> app.run != null && app.progress.getValue() == 1);
     ui(() -> app.high[2] = 0.5);  // 実測Zが上限を超えた状態を再現する。
     waitFor(() -> !app.busy && app.save.isEnabled() && app.unlock.isEnabled());
-    if (app.run != null || app.progress.getValue() != 0 || app.allOrigins()
+    if (app.run != null || app.progress.getValue() != 0 || !app.allOrigins()
         || app.data.recording || !app.load.isEnabled() || app.play.isEnabled())
       throw new AssertionError("異常時に中止・初期表示・ログ保存へ復帰");
     app.data.saveNew(Path.of(args[0], "interrupted.csv"));
@@ -158,7 +158,7 @@ public class Smoke {
       app.unlock.doClick();
     });
     waitFor(() -> !app.busy && app.zeroAll.isEnabled() && app.home.isEnabled());
-    if (app.allOrigins()) throw new AssertionError("リミット中止後は原点未確定");
+    if (!app.allOrigins()) throw new AssertionError("リミット中止後も原点を保持");
     ui(() -> app.zaAlign.doClick());
     waitFor(() -> !app.busy);
     if (Math.abs(app.drive.coords()[2]) > .3 || Math.abs(app.drive.coords()[3]) > .3)
@@ -166,24 +166,9 @@ public class Smoke {
     waitFor(() -> app.home.isEnabled() && app.zeroAll.isEnabled());
     ui(() -> {
       app.drive.write("G01 X2 F60\n");
-      javax.swing.Timer confirm = new javax.swing.Timer(100, event -> {
-        for (Window window : app.getOwnedWindows()) {
-          if (window instanceof JDialog dialog && dialog.isShowing()
-              && dialog.getTitle().equals("全軸を作業原点へ移動")) {
-            var panes = new java.util.ArrayList<JOptionPane>();
-            find(dialog, JOptionPane.class, panes);
-            panes.get(0).setValue(JOptionPane.OK_OPTION);
-            ((javax.swing.Timer) event.getSource()).stop();
-          }
-        }
-      });
-      confirm.start();
       app.home.doClick();
-      confirm.stop();
     });
     waitFor(() -> !app.busy && app.zeroAll.isEnabled() && app.drive.coords()[0] == 0);
-    ui(() -> app.zeroAll.doClick());
-    waitFor(() -> !app.busy && app.allOrigins());
     ui(() -> app.startRun(false));
     waitFor(() -> !app.busy);
     if (app.progress.getValue() != 2) throw new AssertionError("リミット中止後の新規走査");
@@ -194,12 +179,12 @@ public class Smoke {
           app.tabs.setSelectedIndex(0);
         });
     waitFor(() -> !app.resetVerificationPending && app.unlock.isEnabled() && app.drive.identified);
-    if (!app.drive.state.equals("Idle") || app.allOrigins() || app.minus[0].isEnabled())
-      throw new AssertionError("Idle復帰後もアンロックを待ち、原点を未確定にする");
+    if (!app.drive.state.equals("Idle") || !app.allOrigins() || app.minus[0].isEnabled())
+      throw new AssertionError("Idle復帰後もアンロックを待ち、登録済み原点を保持");
     shot(args[0] + "/actual_reset.png");
     ui(() -> app.unlock.doClick());
     waitFor(() -> !app.busy && app.minus[0].isEnabled());
-    if (app.unlock.isEnabled() || app.allOrigins())
+    if (app.unlock.isEnabled() || !app.allOrigins() || !app.home.isEnabled())
       throw new AssertionError("Idleでのアンロック後は手動操作と原点登録を許可");
     // 受信停止を模擬。閉じた機器を「閉じる」と表示したままにしない。
     app.drive.close();
