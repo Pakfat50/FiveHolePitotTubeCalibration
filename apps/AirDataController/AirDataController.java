@@ -653,7 +653,30 @@ public final class AirDataController extends JFrame {
           != JOptionPane.OK_OPTION) return;
     }
     boolean recoveryMove = limitRecoveryHome;
-    task(() -> move(new double[4], 60, recoveryMove));
+    String[] requested = Arrays.stream(feeds).map(JTextField::getText).toArray(String[]::new);
+    task(() -> {
+      double feed = workZeroFeed(drive.coords(), requested);
+      if (feed == 0) {
+        status("全軸が作業原点にあります。");
+        return;
+      }
+      move(new double[4], feed, recoveryMove);
+    });
+  }
+
+  static double workZeroFeed(double[] position, String[] requested) throws IOException {
+    double feed = Double.POSITIVE_INFINITY;
+    for (int axis = 0; axis < position.length; axis++) {
+      if (position[axis] == 0) continue;
+      try {
+        double value = ScanPlan.number(requested[axis]);
+        if (value < 0.001) throw new IllegalArgumentException();
+        feed = Math.min(feed, value);
+      } catch (IllegalArgumentException ex) {
+        throw new IOException("XYZA".charAt(axis) + "軸の手動送りに0.001以上の数値を入力してください。");
+      }
+    }
+    return Double.isInfinite(feed) ? 0 : feed;
   }
 
   void register(int... axes) {

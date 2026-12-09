@@ -34,6 +34,18 @@ public class CoreTest {
     imu.accept(rowA, rowA.length);
     require(imu.limitPose(950)[1] == 541, "補正指令の累積と独立した実測角");
     checkPlanTimeline();
+    String[] feeds = {"120", "80", "30", "未入力"};
+    require(AirDataController.workZeroFeed(new double[]{-3, 4, 0, 0}, feeds) == 80,
+        "同時復帰では移動軸の最小の手動送りを使用");
+    require(AirDataController.workZeroFeed(new double[]{0, 0, -5, 0}, feeds) == 30,
+        "単軸復帰はその軸の手動送りを使用");
+    require(AirDataController.workZeroFeed(new double[4], feeds) == 0, "全軸原点では移動不要");
+    try {
+      AirDataController.workZeroFeed(new double[]{0, 0, 0, 1}, feeds);
+      throw new AssertionError("移動軸の無効な送りを拒否");
+    } catch (java.io.IOException expected) {
+      require(expected.getMessage().startsWith("A軸"), "入力を修正する軸を通知");
+    }
     ScanPlan.Axis axis = new ScanPlan.Axis(.5);
     require(axis.move(10) == 10, "初回");
     axis.direction = 1;
