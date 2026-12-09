@@ -71,6 +71,7 @@ public final class AirDataController extends JFrame {
   final JPanel monitor;
   final JButton zaAlign, zeroAll;
   private double manualFeed;
+  private double imuZeroFeed;
   private volatile boolean limitRecoveryHome;
 
   JButton button(String text, Runnable action) {
@@ -127,6 +128,7 @@ public final class AirDataController extends JFrame {
     zPlay = prefs.getDouble("control4", 0);
     aPlay = prefs.getDouble("control5", 0);
     manualFeed = prefs.getDouble("manualFeed", 60);
+    imuZeroFeed = prefs.getDouble("imuZeroFeed", 30);
     correctionFeed = prefs.getDouble("correctionFeed", 60);
     limitsReady = prefs.getBoolean("limitsReady", false);
     for (int j = 0; j < 4; j++) {
@@ -705,7 +707,7 @@ public final class AirDataController extends JFrame {
             double[] a = drive.coords();
             if (adjustZ) a[2] += zError;
             if (adjustA) a[3] += aError;
-            move(a, 30);
+            move(a, imuZeroFeed);
             moves++;
             since = System.nanoTime();
           }
@@ -1197,9 +1199,9 @@ public final class AirDataController extends JFrame {
     }
     String[] names = {
       "到達許容偏差 [°]", "静定窓 [秒]", "静止開始全幅 [°]", "静止解除全幅 [°]", "Z 推定バックラッシュ [°]", "A 推定バックラッシュ [°]",
-      "自動試験の微調整 Feedrate [単位/min]", "手動調整の既定送り [単位/min]"
+      "自動試験の微調整 Feedrate [単位/min]", "手動調整の既定送り [単位/min]", "Z・A 実測0°合わせの送り [°/min]"
     };
-    double[] values = {tolerance, window, enter, leave, zPlay, aPlay, correctionFeed, manualFeed};
+    double[] values = {tolerance, window, enter, leave, zPlay, aPlay, correctionFeed, manualFeed, imuZeroFeed};
     for (int i = 0; i < names.length; i++) {
       p.add(new JLabel(names[i]));
       JTextField t = new JTextField("" + values[i]);
@@ -1227,6 +1229,8 @@ public final class AirDataController extends JFrame {
           || a[12] < 0
           || a[13] < 0
           || a[14] < 0.000001) throw new IOException("静定・補正設定を確認してください。");
+      if (a[16] < 0.001)
+        throw new IOException("Z・A実測0°合わせの送りは0.001°/min以上にしてください。");
       if (a[15] <= 0) throw new IOException("手動調整の既定送りは正数にしてください。");
       for (int j = 0; j < 4; j++) {
         low[j] = a[j * 2];
@@ -1242,6 +1246,8 @@ public final class AirDataController extends JFrame {
       aPlay = a[13];
       correctionFeed = a[14];
       manualFeed = a[15];
+      imuZeroFeed = a[16];
+      prefs.putDouble("imuZeroFeed", imuZeroFeed);
       prefs.putDouble("manualFeed", manualFeed);
       for (JTextField feed : feeds) feed.setText(feedText(manualFeed));
       prefs.putDouble("correctionFeed", correctionFeed);
