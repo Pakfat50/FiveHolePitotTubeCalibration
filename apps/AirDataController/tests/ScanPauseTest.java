@@ -50,7 +50,36 @@ public class ScanPauseTest implements ScanRun.Link {
 
   }
 
+  void checkSettledMoves() throws Exception {
+    ScanPlan plan = new ScanPlan();
+    plan.init.add("G54");
+    plan.sourceLines.addAll(List.of(0, 1, 2, 3, 4, 5));
+    for (int i = 0; i < 3; i++)
+      plan.points.add(new ScanPlan.Point(new double[]{i, -i, 10+i, 20-i}, 60, 1));
+    Telemetry data = new Telemetry();
+    ScanRun run = new ScanRun(this, data, plan, 0, 0, .1, .1, 30, false) {
+      boolean first = true;
+      @Override void syncClock() { data.scan.lastSample = Long.MAX_VALUE; }
+      @Override synchronized void check() {}
+      @Override void waitReply(boolean idle) {}
+      @Override double[] settled() {
+        if (first) {
+          first = false;
+          return new double[]{9.4, 20.4};
+        }
+        // 第2点で未達を繰り返し、スキップ後に第1点の補正へ戻る。
+        return new double[]{point.axes[2] - (pointId == 2 ? 1 : 0), point.axes[3]};
+      }
+      @Override String hold() { return null; }
+    };
+    run.run();
+    if (!sent.contains("G01 X1.000000 Y-1.000000 Z11.600000 A18.600000 F60.000000\n")
+        || !sent.contains("G01 X2.000000 Y-2.000000 Z12.600000 A17.600000 F60.000000\n")
+        || !run.skipped.keySet().equals(Set.of(2))) throw new AssertionError(sent);
+  }
+
   public static void main(String[] args) throws Exception {
+    new ScanPauseTest().checkSettledMoves();
     new ScanPauseTest().exercise(false);
     new ScanPauseTest().exercise(true);
     System.out.println("PASS XY指令超過・ZA実測超過で中止、旧走査の再開禁止");

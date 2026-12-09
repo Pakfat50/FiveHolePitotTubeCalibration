@@ -2,7 +2,7 @@ import java.io.*;
 import java.util.*;
 
 /** 送信、完了同期、静定、有限回補正、保持を1較正点ずつ直列化する。 */
-final class ScanRun {
+class ScanRun {
   interface Link {
     void write(String bytes);
 
@@ -297,8 +297,10 @@ final class ScanRun {
       if (line >= 0) link.sourceLine(line, true);
     }
     command("G4 P0.01");
+    // 保持を完了した直近の点だけを次の点の補正基準にする。
+    double[] settledTrim = new double[2];
     for (ScanPlan.Point p : plan.points) {
-      Arrays.fill(trim, 0);
+      System.arraycopy(settledTrim, 0, trim, 0, trim.length);
       point = p;
       pointId++;
       syncClock();
@@ -343,7 +345,10 @@ final class ScanRun {
             link.sourceLine(moveLine, true);
             link.sourceLine(holdLine, false);
             reason = hold();
-            if (reason == null) break;
+            if (reason == null) {
+              System.arraycopy(trim, 0, settledTrim, 0, trim.length);
+              break;
+            }
           }
         }
         if (attempt == MAX_RETRIES) {
